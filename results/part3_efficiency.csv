@@ -1,0 +1,9 @@
+setting,round,process_qos,calls,ms_mean,ms_std,peak_mem_MiB,cpu_reference_ms,gpu_reference_ms,images,net_input,precision,hardware,measured_at
+M0 unchanged (RGB only),-1,as launched (system-managed),200,39.164,1.656,489.095,37.814,65.615,200,644x490,FP16 autocast,"NVIDIA GeForce RTX 5070 Ti (16 GB), torch 2.10.0.dev20251208+cu128, CUDA 12.8",2026-12-05T16:37:35+09:00
+M2 fixed focal 488.4 px,-1,as launched (system-managed),200,42.693,2.226,488.854,37.814,65.615,200,644x490,FP16 autocast,"NVIDIA GeForce RTX 5070 Ti (16 GB), torch 2.10.0.dev20251208+cu128, CUDA 12.8",2026-12-05T16:37:35+09:00
+M0 unchanged (RGB only),0,throttling off,200,19.994,1.726,489.095,21.479,67.139,200,644x490,FP16 autocast,"NVIDIA GeForce RTX 5070 Ti (16 GB), torch 2.10.0.dev20251208+cu128, CUDA 12.8",2026-12-05T16:37:35+09:00
+M2 fixed focal 488.4 px,0,throttling off,200,21.360,1.532,488.854,21.479,67.139,200,644x490,FP16 autocast,"NVIDIA GeForce RTX 5070 Ti (16 GB), torch 2.10.0.dev20251208+cu128, CUDA 12.8",2026-12-05T16:37:35+09:00
+M0 unchanged (RGB only),1,throttling off,200,19.646,1.254,489.095,21.769,66.291,200,644x490,FP16 autocast,"NVIDIA GeForce RTX 5070 Ti (16 GB), torch 2.10.0.dev20251208+cu128, CUDA 12.8",2026-12-05T16:37:35+09:00
+M2 fixed focal 488.4 px,1,throttling off,200,21.396,1.577,488.854,21.769,66.291,200,644x490,FP16 autocast,"NVIDIA GeForce RTX 5070 Ti (16 GB), torch 2.10.0.dev20251208+cu128, CUDA 12.8",2026-12-05T16:37:35+09:00
+M0 unchanged (RGB only),2,throttling off,200,19.635,1.318,489.095,21.662,64.708,200,644x490,FP16 autocast,"NVIDIA GeForce RTX 5070 Ti (16 GB), torch 2.10.0.dev20251208+cu128, CUDA 12.8",2026-12-05T16:37:35+09:00
+M2 fixed focal 488.4 px,2,throttling off,200,21.221,1.530,488.854,21.662,64.708,200,644x490,FP16 autocast,"NVIDIA GeForce RTX 5070 Ti (16 GB), torch 2.10.0.dev20251208+cu128, CUDA 12.8",2026-12-05T16:37:35+09:00

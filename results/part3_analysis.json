@@ -1,0 +1,149 @@
+{
+  "test": {
+    "abs_rel": {
+      "M0": 0.1145277,
+      "M1": 0.1014516,
+      "M2": 0.0898139,
+      "A1": 0.1111858,
+      "A2": 0.0943254,
+      "A3": 0.0892097,
+      "A4": 0.1006391,
+      "D1": 0.0603542,
+      "D2": 0.0921898,
+      "M2+D1": 0.057127
+    },
+    "relative_gain": {
+      "M1": 0.1141744,
+      "M2": 0.2157886,
+      "D2": 0.1950437
+    },
+    "post_hoc_paired_abs_rel": {
+      "M2_minus_M1": {
+        "mean": -0.0116376,
+        "ci_lo": -0.0144607,
+        "ci_hi": -0.0089596,
+        "better": 327,
+        "worse": 140
+      },
+      "M2_minus_D2": {
+        "mean": -0.0023759,
+        "ci_lo": -0.003555,
+        "ci_hi": -0.0012071,
+        "better": 300,
+        "worse": 232
+      },
+      "A3_minus_M2": {
+        "mean": -0.0006042,
+        "ci_lo": -0.0008789,
+        "ci_hi": -0.0003264,
+        "better": 58,
+        "worse": 51
+      }
+    },
+    "gap_to_per_image_oracle_closed": {
+      "M1": 0.2413749,
+      "M2": 0.4561965
+    },
+    "per_image_scale_error": {
+      "unchanged": 0.0541735,
+      "M1": 0.0410974,
+      "M2": 0.032687
+    },
+    "left_after_oracle_scale": {
+      "unchanged_and_M1": 0.0603542,
+      "M2": 0.057127
+    },
+    "M2_advantage_over_M1": {
+      "all_images": 0.0116376,
+      "images_with_fx_pred_below_480": 67,
+      "share_from_those_images": 0.6957872
+    },
+    "spearman_with_change_under_M2": {
+      "ratio": 0.652583,
+      "M0": -0.6898855,
+      "fx_pred": -0.1617212,
+      "gt_median": 0.0593313
+    },
+    "scene_types_with_at_least_10_images": {
+      "total": 11,
+      "M2_better_than_M0": 10,
+      "M2_better_than_M1": 9
+    }
+  },
+  "train_vs_test_relative_gain": {
+    "M1": {
+      "train_out_of_fold": 0.1163402,
+      "test": 0.1141744
+    },
+    "M2": {
+      "train_out_of_fold": 0.1996099,
+      "test": 0.2157886
+    }
+  },
+  "why_the_fitted_focal_is_short": {
+    "nyu_calibrated_fx": 518.8579,
+    "pred_over_gt_median_at_calibrated_fx": 1.01308,
+    "focal_with_unbiased_median_depth": 502.6752787,
+    "abs_rel_optimal_scale_at_that_focal": 0.98779,
+    "fitted_focal": 488.4,
+    "pred_over_gt_median_at_fitted_focal": 0.98857,
+    "note": "calibrated -> unbiased focal is the model's own depth bias under the true camera; unbiased -> fitted focal is AbsRel preferring slightly short predictions (overestimates cost more than underestimates)"
+  },
+  "expectations": [
+    {
+      "expectation": "s* in [0.94, 0.97]",
+      "outcome": 0.94355,
+      "held": true,
+      "where": "train fit"
+    },
+    {
+      "expectation": "M1 lowers test AbsRel by at most 5% relative",
+      "outcome": 0.1141744,
+      "held": false,
+      "where": "test"
+    },
+    {
+      "expectation": "images already predicted too near get worse under M1",
+      "outcome": {
+        "M0": 0.1596995,
+        "M1": 0.2032119,
+        "images": 58
+      },
+      "held": true,
+      "where": "test, median GT/pred > 1.10"
+    },
+    {
+      "expectation": "f* in [500, 540] px",
+      "outcome": 488.4,
+      "held": false,
+      "where": "train fit"
+    },
+    {
+      "expectation": "M2 test AbsRel in [0.090, 0.095]",
+      "outcome": 0.0898139,
+      "held": false,
+      "where": "test"
+    },
+    {
+      "expectation": "f* varies less across scene types than s*",
+      "outcome": {
+        "cv_f_own": 0.0751753,
+        "cv_s_own": 0.0291632
+      },
+      "held": false,
+      "where": "train, per scene type"
+    },
+    {
+      "expectation": "<= 10 labelled images reach 98% of the full-fit gain",
+      "outcome": 0.904418,
+      "held": false,
+      "where": "train, M2, all pixels"
+    },
+    {
+      "expectation": "after a per-image oracle scale more than half of the raw error remains",
+      "outcome": 0.5269832,
+      "held": true,
+      "where": "test"
+    }
+  ]
+}

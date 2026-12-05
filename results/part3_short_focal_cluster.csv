@@ -1,0 +1,5 @@
+split,group,images,scenes,median_fx_pred,median_gt_over_pred,median_gt_depth_m,median_gt_p95_m,abs_rel_M0,abs_rel_M1,abs_rel_M2
+train,focal < 400 px,48,23,180.3626,1.1781,3.0344,6.8566,0.1734,0.2089,0.1122
+train,others,747,246,573.9479,0.9508,2.5925,4.0774,0.1144,0.0975,0.0932
+test,focal < 400 px,48,28,184.5464,1.1573,3.2378,6.7156,0.1546,0.1932,0.0995
+test,others,606,210,575.9920,0.9486,2.5242,3.8618,0.1114,0.0942,0.0891
