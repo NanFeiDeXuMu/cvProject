@@ -130,6 +130,20 @@ def test_sample_pixels_are_fixed_and_inside_the_mask():
     assert not np.array_equal(a, cal.sample_pixels(mask, 8))
 
 
+def test_backproject_places_pixels_where_the_camera_says():
+    from src.utils.camera import backproject, fixed_focal_K
+
+    K = fixed_focal_K(500)
+    assert K[0, 2] == 320 and K[1, 2] == 240 and K[0, 0] == K[1, 1] == 500
+    points = backproject(np.full(NYU_SHAPE, 2.0), K)
+    assert points.shape == (*NYU_SHAPE, 3) and np.all(points[..., 2] == 2.0)
+    assert np.isclose(points[0, 569, 0], (569.5 - 320) / 500 * 2.0) and np.isclose(points[39, 0, 1], (39.5 - 240) / 500 * 2.0)
+    assert np.allclose(points[239:241, 319:321, :2].mean((0, 1)), 0)  # the four central pixels straddle the optical axis
+    # halving the focal length doubles the lateral size of the same depth map
+    wide = backproject(np.full(NYU_SHAPE, 2.0), fixed_focal_K(250))
+    assert np.allclose(wide[..., :2], 2 * points[..., :2])
+
+
 if __name__ == "__main__":
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_")]
     for name, fn in tests:

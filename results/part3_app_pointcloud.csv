@@ -1,0 +1,13 @@
+images,n,method,rel_3d_error_mean,rel_3d_error_median,width_ratio_median,width_off_by_more_than_10pct,depth_ratio_median
+all 654 test images,654,unchanged,0.1430,0.1088,0.9493,0.4037,1.0493
+all 654 test images,654,M1,0.1307,0.0969,0.8957,0.6162,0.9900
+all 654 test images,654,M2,0.1027,0.0870,1.0393,0.3303,0.9881
+all 654 test images,654,M2 depth + NYU camera (diagnostic),0.0910,0.0770,0.9755,0.2737,0.9881
+focal estimated < 400 px,48,unchanged,0.4692,0.4821,2.3046,0.9583,0.8582
+focal estimated < 400 px,48,M1,0.4513,0.4664,2.1745,0.9167,0.8098
+focal estimated < 400 px,48,M2,0.1122,0.0893,1.0026,0.3750,0.9633
+focal estimated < 400 px,48,M2 depth + NYU camera (diagnostic),0.1024,0.0825,0.9471,0.3542,0.9633
+other images,606,unchanged,0.1172,0.1023,0.9440,0.3597,1.0564
+other images,606,M1,0.1053,0.0922,0.8908,0.5924,0.9967
+other images,606,M2,0.1019,0.0870,1.0405,0.3267,0.9892
+other images,606,M2 depth + NYU camera (diagnostic),0.0901,0.0766,0.9780,0.2673,0.9892

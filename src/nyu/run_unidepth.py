@@ -27,21 +27,11 @@ import torch.nn.functional as F
 from tqdm import tqdm
 
 from src.utils import ROOT, add_third_party
+from src.utils.camera import NYU_K, fixed_focal_K
 from src.utils.metrics import NYU_SHAPE
 from src.utils.profiler import GpuProfiler, hardware_string
 
 MODEL_ID = "lpiccinelli/unidepth-v2-vits14"
-# NYU toolbox camera_params.m (RGB camera)
-NYU_K = np.array([[518.8579, 0, 325.5824], [0, 519.4696, 253.7362], [0, 0, 1]], np.float32)
-
-
-def fixed_focal_K(f, shape=NYU_SHAPE):
-    """Pinhole camera with fx = fy = f (px) and the principal point at the image center.
-
-    UniDepth puts pixel centers at +0.5, so the center of an H x W image is (W/2, H/2).
-    """
-    h, w = shape
-    return np.array([[f, 0, w / 2], [0, f, h / 2], [0, 0, 1]], np.float32)
 
 
 def load_model():
