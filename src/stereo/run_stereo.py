@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.utils import ROOT
+from src.utils import ROOT, disable_power_throttling
 from src.utils.io import read_middlebury_calib, read_pfm
 from src.utils.metrics import stereo_metrics
 from src.utils.viz import colorize
@@ -150,6 +150,7 @@ def overview_figure(cache, path):
 
 
 def main():
+    disable_power_throttling()  # the reported times are CPU times
     for d in (OUT, FIG, RES):
         d.mkdir(parents=True, exist_ok=True)
     scenes = sorted(p.name for p in DATA.iterdir() if p.is_dir())

@@ -29,7 +29,7 @@ from tqdm import tqdm
 from src.utils import ROOT, add_third_party
 from src.utils.camera import NYU_K, fixed_focal_K
 from src.utils.metrics import NYU_SHAPE
-from src.utils.profiler import GpuProfiler, hardware_string
+from src.utils.profiler import GpuProfiler, disable_power_throttling, hardware_string
 
 MODEL_ID = "lpiccinelli/unidepth-v2-vits14"
 
@@ -76,6 +76,7 @@ def main():
     camera_arg.add_argument("--gt_intrinsics", action="store_true", help="diagnostic: give the model NYU's calibrated camera")
     camera_arg.add_argument("--fx", type=float, help="Part 3: give every image a centered pinhole camera with this focal length (px)")
     args = ap.parse_args()
+    disable_power_throttling()
 
     model = load_model()
     rgb = np.load(ROOT / f"data/nyu/{args.split}_rgb.npy", mmap_mode="r")

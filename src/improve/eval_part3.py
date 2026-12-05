@@ -37,7 +37,7 @@ from src.improve.calibration import F_REF, SCALES, focal_regression_scale
 from src.nyu.run_unidepth import NYU_K, fixed_focal_K, load_model, network_input_size, predict
 from src.utils import ROOT
 from src.utils.metrics import METRIC_NAMES, NYU_MIN_DEPTH, NYU_SHAPE, depth_metrics, nyu_eval_mask
-from src.utils.profiler import GpuProfiler, hardware_string
+from src.utils.profiler import GpuProfiler, disable_power_throttling, hardware_string
 
 FROZEN = ROOT / "results/part3_frozen.json"
 SAME = 0.005  # |change in AbsRel| below this counts as unchanged for the better / worse tallies
@@ -74,6 +74,7 @@ def main():
     ap.add_argument("--limit", type=int, help="dry run on the first N images")
     ap.add_argument("--rerun", action="store_true", help="repeat the frozen test evaluation and overwrite its results")
     args = ap.parse_args()
+    disable_power_throttling()
     real = args.split == "test" and args.limit is None
     out = ROOT / "results" if real else ROOT / "outputs/part3/dryrun"
     out.mkdir(parents=True, exist_ok=True)

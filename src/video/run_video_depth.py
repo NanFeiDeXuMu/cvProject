@@ -17,7 +17,7 @@ import pandas as pd
 import torch
 
 from src.utils import ROOT, add_third_party
-from src.utils.profiler import GpuProfiler, hardware_string
+from src.utils.profiler import GpuProfiler, disable_power_throttling, hardware_string
 
 VITS = {"encoder": "vits", "features": 64, "out_channels": [48, 96, 192, 384]}
 OUT = ROOT / "outputs/video"
@@ -77,6 +77,7 @@ def main():
     ap.add_argument("--max_res", type=int, default=640)
     ap.add_argument("--input_size", type=int, default=518)
     args = ap.parse_args()
+    disable_power_throttling()
 
     add_third_party("Video-Depth-Anything")
     from utils.dc_utils import read_video_frames  # VDA's reader, so both models get identical frames
