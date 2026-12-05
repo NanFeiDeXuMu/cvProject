@@ -1,0 +1,47 @@
+{
+  "scored_at": "2026-12-05T15:18:00+09:00",
+  "split": "test",
+  "images": 654,
+  "code_commit": "cff09bd75eb5f6c6f1bde824add5cb71f629160d",
+  "freeze": "2026-12-05T12:30:40+09:00",
+  "hardware": "NVIDIA GeForce RTX 5070 Ti (16 GB), torch 2.10.0.dev20251208+cu128, CUDA 12.8",
+  "net_input": "644x490",
+  "precision": "FP16 autocast (repository default in infer)",
+  "unchanged_rerun_vs_saved": {
+    "abs_rel_saved": 0.1145277323057252,
+    "abs_rel_rerun": 0.1145277323057252,
+    "max_abs_depth_difference_m": 0.0
+  },
+  "timing": {
+    "M0": {
+      "calls": 654,
+      "ms_mean": 20.620858103978037,
+      "ms_std": 1.285409696495595,
+      "peak_mem_MiB": 489.921875
+    },
+    "440.0": {
+      "calls": 654,
+      "ms_mean": 22.520728899188104,
+      "ms_std": 1.7119668693517944,
+      "peak_mem_MiB": 491.30078125
+    },
+    "488.4": {
+      "calls": 654,
+      "ms_mean": 22.95301712541252,
+      "ms_std": 1.4841914921175958,
+      "peak_mem_MiB": 491.30078125
+    },
+    "572.68": {
+      "calls": 654,
+      "ms_mean": 22.501665290539833,
+      "ms_std": 0.8575347889302561,
+      "peak_mem_MiB": 491.30078125
+    },
+    "D2": {
+      "calls": 654,
+      "ms_mean": 22.830400611636186,
+      "ms_std": 2.1359958934854375,
+      "peak_mem_MiB": 491.30078125
+    }
+  }
+}

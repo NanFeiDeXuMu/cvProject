@@ -1,0 +1,3 @@
+prediction,as_is,with_global_scale,with_per_image_oracle_scale
+unchanged,0.11453,0.10145,0.06035
+fixed focal (M2),0.08981,,0.05713
