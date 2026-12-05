@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from src.utils import ROOT
-from src.utils.metrics import NYU_CROP, NYU_MAX_DEPTH, NYU_MIN_DEPTH, depth_metrics, nyu_eval_mask
+from src.utils.metrics import NYU_CROP, NYU_MAX_DEPTH, NYU_MIN_DEPTH, evaluate_split, nyu_eval_mask
 from src.utils.viz import colorize
 
 NYU_FX = 518.8579  # NYU toolbox camera_params.m, fx_rgb
@@ -94,14 +94,7 @@ def main():
     profile = json.load(open(ROOT / f"outputs/nyu/{args.name}_test_profile.json"))
     assert len(gt_all) == len(pred_all) == 654, (len(gt_all), len(pred_all))
 
-    rows = []
-    for i in range(len(gt_all)):
-        gt, pred = np.asarray(gt_all[i]), np.asarray(pred_all[i])
-        mask = nyu_eval_mask(gt)
-        m = depth_metrics(pred, gt, mask)
-        ratio = float(np.median(gt[mask] / np.clip(pred[mask], NYU_MIN_DEPTH, None)))
-        rows.append({"i": i, **meta[i], **m, "diag_median_gt_over_pred": ratio, "fx_pred": float(K[i, 0, 0])})
-    df = pd.DataFrame(rows)
+    df = pd.DataFrame(evaluate_split(pred_all, gt_all, meta, K))
     df.to_csv(RES / f"nyu_{args.name}_per_image.csv", index=False, float_format="%.5f")
 
     summary = {

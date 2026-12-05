@@ -1,0 +1,142 @@
+{
+  "frozen_at": "2026-12-05T12:30:40+09:00",
+  "code_commit": "48b34b56ea2f08720bc79886a3cc9f1723d4f702",
+  "uncommitted_changes_at_freeze": true,
+  "fitted_on": {
+    "split": "NYU Depth V2 train",
+    "images": 795,
+    "scenes": 249,
+    "test_images_used": 0
+  },
+  "protocol": "480x640, crop [45:471, 41:601], GT in [0.001, 10] m, correction applied before clipping the prediction to that range, per-image metrics averaged over images, no test-time alignment",
+  "selection_rule": "Primary = whichever of M1 / M2 has the lower out-of-fold AbsRel on train (5 folds grouped by scene); if M2 wins by less than one fold-to-fold standard deviation, take the simpler M1. The standard deviation is the larger of std(M2 fold means) and std(per-fold M1 - M2 differences).",
+  "selection": {
+    "oof_abs_rel": {
+      "M0": 0.117931,
+      "M1": 0.104205,
+      "M2": 0.094394,
+      "A1": 0.11666,
+      "A2": 0.098683,
+      "A3": 0.094262,
+      "A4": 0.103877,
+      "D1": 0.064739,
+      "D2": 0.097095
+    },
+    "M2_advantage_over_M1": 0.009811,
+    "fold_std": 0.005264,
+    "primary": "M2"
+  },
+  "parameters": {
+    "M0": {},
+    "M1": {
+      "s": 0.94355
+    },
+    "M2": {
+      "f": 488.4
+    },
+    "A1": {
+      "f": 572.68,
+      "median_fx_pred": 572.683777
+    },
+    "A2": {
+      "a": -0.055922,
+      "b": -0.184791
+    },
+    "A3": {
+      "f": 440.0,
+      "s": 1.047707
+    },
+    "A4": {
+      "s": 0.920624,
+      "gamma": 1.025274
+    },
+    "D1": {},
+    "D2": {}
+  },
+  "camera_for_focal_methods": "fx = fy = f, principal point (320, 240); see run_unidepth.fixed_focal_K",
+  "test_rows": {
+    "main": [
+      "M0",
+      "M1",
+      "M2",
+      "A1"
+    ],
+    "ablation": [
+      "A2",
+      "A3",
+      "A4"
+    ],
+    "diagnostic": [
+      "D1",
+      "D2"
+    ]
+  },
+  "descriptions": {
+    "M0": "UniDepthV2-S, unchanged",
+    "M1": "global depth scale: Z' = s Z",
+    "M2": "global focal length: infer with K(f)",
+    "A1": "consensus focal: infer with K(median predicted fx)",
+    "A2": "depth scale from the predicted focal: log s = a + b log fx",
+    "A3": "global focal length + residual depth scale",
+    "A4": "power law: Z' = s Z^gamma",
+    "D1": "diagnostic: per-image median scale (uses each image's own GT)",
+    "D2": "diagnostic: NYU calibrated K"
+  },
+  "expectations_written_before_fitting": {
+    "Q1": "s* in [0.94, 0.97]; M1 lowers test AbsRel by at most 5% relative; images already too near get worse",
+    "Q2": "f* in [500, 540] px; M2 test AbsRel in [0.090, 0.095]",
+    "Q3": "f* varies less across scene types than s*; <= 10 labelled images reach 98% of the full-fit gain",
+    "Q4": "after a per-image oracle scale, more than half of the raw error remains"
+  },
+  "train_findings": {
+    "diagnostics": {
+      "images": 795,
+      "abs_rel": 0.117931,
+      "rmse": 0.430328,
+      "delta1": 0.884183,
+      "median_gt_over_pred": 0.956251,
+      "ratio_q25": 0.905395,
+      "ratio_q75": 1.008503,
+      "images_pred_too_far_10pct": 183,
+      "images_pred_too_near_10pct": 56,
+      "median_fx_pred": 572.683777,
+      "fx_pred_over_nyu_fx": 1.103739,
+      "images_fx_below_400": 48,
+      "images_fx_560_640": 573,
+      "corr_fx_error_vs_ratio": -0.588336,
+      "abs_rel_fx_below_400": 0.173414
+    },
+    "alpha_dlogdepth_dlogfocal": {
+      "all_focals": {
+        "median": 0.433344,
+        "q25": 0.40834,
+        "q75": 0.461884
+      },
+      "within_13pct_of_nyu_fx": {
+        "median": 0.420464,
+        "q25": 0.392861,
+        "q75": 0.450556
+      }
+    },
+    "evaluated_focals_px": [
+      360.0,
+      400.0,
+      440.0,
+      470.0,
+      480.2,
+      488.4,
+      490.0,
+      499.8,
+      505.0,
+      509.6,
+      518.86,
+      535.0,
+      550.0,
+      572.68,
+      600.0,
+      640.0,
+      700.0
+    ],
+    "continuous_optimal_focal_px": 488.435253
+  }
+}
