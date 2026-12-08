@@ -10,7 +10,7 @@ Plans (Chinese): [RESEARCH_PLAN.md](RESEARCH_PLAN.md) for the whole project, [PA
 | 1.2 / 2.2 Frame-wise vs video depth (DAVIS clip) | done |
 | 2.1 Metric depth on NYU (UniDepthV2-S) | done |
 | 3 Improvement (scale / camera calibration) + point-cloud application | done |
-| 3, second round: another camera (Middlebury) and another model size (UniDepthV2-L) | train side and Middlebury done; the ViT-L test split is frozen but not scored yet |
+| 3, second round: another camera (Middlebury) and another model size (UniDepthV2-L) | done |
 
 ## Setup
 
@@ -68,6 +68,9 @@ python -I scripts/pack_results.py               # depth_results.zip
 python -I src/nyu/run_unidepth.py --split train --model l   # UniDepthV2-L, unchanged, on the 795 train images
 python -I src/improve/focal_sweep.py --model l              # its train response tables (~15 min)
 python -I src/improve/fit_calibration.py --model l          # -> results/part3_vitl_*.csv; writes results/part3_vitl_frozen.json once
+git add results/part3_vitl_frozen.json && git commit -m "Freeze Part 3 parameters for ViT-L"
+python -I src/nyu/run_unidepth.py --model l                 # UniDepthV2-L, unchanged, on the 654 test images
+python -I src/improve/eval_part3.py --model l               # its frozen rows on NYU test, once -> results/part3_vitl_test_*
 python -I src/improve/probe_middlebury.py                   # NYU-frozen numbers applied to the 15 Middlebury images -> results/part3_middlebury_*
 python -I src/improve/probe_middlebury.py --model l         # -> results/part3_vitl_middlebury_*
 python -I src/improve/make_generalization_figures.py        # figures/part3_generalization_*.png
@@ -240,7 +243,7 @@ M1 lowers test AbsRel by 11.4% and M2 by 21.6% (11.6% and 20.0% out of fold on t
 
 The first round left two questions open: is the fitted number a property of the camera, of the model, or only of this pair, and is "the best focal is not the true focal" specific to the small model? This round was designed after the first round's test results were known ([PART3_PLAN.md](PART3_PLAN.md) section 10, expectations again written before running). It adds no second improvement, refits nothing for ViT-S and does not score the ViT-S test split again.
 
-**Another model size: UniDepthV2-L on NYU train.** Same pipeline, focal grid and selection rule, with its own freeze (`results/part3_vitl_frozen.json`). AbsRel out of fold on the 795 train images, 5 folds grouped by scene:
+**Another model size: UniDepthV2-L on NYU.** Same pipeline, focal grid and selection rule, with its own freeze (`results/part3_vitl_frozen.json`, committed in `2edee4f` before its test split was scored, once). First the train side: AbsRel out of fold on the 795 train images, 5 folds grouped by scene.
 
 | | ViT-S | ViT-L |
 |---|---:|---:|
@@ -259,7 +262,22 @@ The first round left two questions open: is the fitted number a property of the 
 - **Both corrections shrink with the better camera estimate of the larger model:** M1 lowers train AbsRel by 6.5% (ViT-S: 11.6%) and M2 by 11.2% (20.0%).
 - **For ViT-L the rule picks M1.** M2 is still ahead, but by less than one fold-to-fold standard deviation.
 - **The best focal is again below the true one**, 502 px against 519 px, and again slightly better than the calibrated camera (0.0744 against 0.0756).
-- The ViT-L test split has not been scored: its freeze has to be committed first, as in the first round.
+
+ViT-L on NYU test, course protocol, 654 images; columns as in the first-round table. The ablations A2–A4 are in `results/part3_vitl_test_main.csv`.
+
+| | Method | Train AbsRel | Test AbsRel ↓ | RMSE (m) ↓ | δ1 ↑ | Change in test AbsRel | Images better / same / worse |
+|---|---|---:|---:|---:|---:|---|---|
+| M0 | unchanged | 0.0838 | 0.0794 | 0.324 | 0.947 | – | – |
+| **M1** | **global depth scale (primary for ViT-L)** | **0.0783** | **0.0738** | **0.320** | **0.954** | **−0.0056 (−0.0073 to −0.0039)** | 342 / 77 / 235 |
+| M2 | global focal length | 0.0744 | 0.0695 | 0.309 | 0.957 | −0.0099 (−0.0118 to −0.0080) | 366 / 82 / 206 |
+| A1 | consensus focal: the model's own median estimate, 541 px, no depth GT | 0.0814 | 0.0769 | 0.319 | 0.949 | −0.0025 (−0.0034 to −0.0016) | 212 / 326 / 116 |
+| *D2* | *diagnostic: NYU's calibrated K* | 0.0756 | 0.0707 | 0.311 | 0.954 | −0.0087 (−0.0101 to −0.0073) | 345 / 184 / 125 |
+| *D1* | *diagnostic: per-image oracle scale (uses each test image's GT)* | 0.0515 | 0.0458 | 0.260 | 0.965 | −0.0336 (−0.0371 to −0.0303) | 472 / 182 / 0 |
+
+- **Test agrees with train.** M1 lowers test AbsRel by 7.0% and M2 by 12.5% (6.5% and 11.2% out of fold on train); for ViT-S the figures were 11.4% and 21.6%.
+- **The rule was cautious for ViT-L.** M1 stays the primary row because it was frozen as such. On test M2 is better than M1 by 0.0043 (95% interval 0.0034 to 0.0053 over images, 0.0033 to 0.0056 when whole scenes are resampled). The standard deviation the rule compared against (0.0062) was the spread of M2's fold means, which mostly measures how hard a fold's scenes are and is shared by both methods. This comparison was made after scoring and selects nothing.
+- **The fitted focal again edges out the calibrated camera**, 0.0695 against 0.0707 (difference 0.0012, interval 0.0005 to 0.0019); for ViT-S it was 0.0898 against 0.0922.
+- **Cost.** Network input 644×490, FP16, one forward pass per image for every row: 46.7 ms per image unchanged and 50.1 ms with a given camera, about 2650 MiB peak, both measured during the evaluation run (ViT-S: 19.8 ms, 21.3 ms, 489 MiB).
 
 **Another camera: the 15 Middlebury images of Part 1.** Ground-truth depth comes from the ground-truth disparity and `calib.txt`. Nothing is fitted on Middlebury; each row applies a number frozen on NYU. AbsRel is averaged over the 15 images, on all pixels with ground truth, without a depth cap; intervals are 95% bootstrap intervals over the 12 scenes (three images are a second exposure of a scene).
 
@@ -297,7 +315,8 @@ Limits of this probe: 15 images of 12 close-range indoor scenes (1.3–7.3 m) wi
 | ViT-L: median focal estimate within 5% of 519 px, under 2% of train images below 400 px | +4.2%, none | held |
 | ViT-L: s in 0.96–1.02, f in 480–519 px, α in 0.3–0.6 | 0.969, 502.3 px, 0.45 | held |
 | ViT-L: the rule picks M1 | M1 | held |
-| ViT-L on test: unchanged AbsRel in 0.05–0.08; M1 gains under 5%, M2 and the calibrated camera under 10% | not scored yet (train, out of fold: 0.084; 6.5%, 11.2%, 9.8%) | open |
+| ViT-L on test: unchanged AbsRel in 0.05–0.08 | 0.0794 | held (at the upper edge) |
+| ViT-L on test: M1 gains under 5%, M2 and the calibrated camera under 10% | 7.0%, 12.5%, 10.9% | did not hold (the gains are larger) |
 
 ### Application: metric point clouds
 
