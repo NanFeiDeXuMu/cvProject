@@ -10,6 +10,7 @@ Plans (Chinese): [RESEARCH_PLAN.md](RESEARCH_PLAN.md) for the whole project, [PA
 | 1.2 / 2.2 Frame-wise vs video depth (DAVIS clip) | done |
 | 2.1 Metric depth on NYU (UniDepthV2-S) | done |
 | 3 Improvement (scale / camera calibration) + point-cloud application | done |
+| 3, second round: another camera (Middlebury) and another model size (UniDepthV2-L) | train side and Middlebury done; the ViT-L test split is frozen but not scored yet |
 
 ## Setup
 
@@ -32,7 +33,7 @@ bash scripts/download_data.sh           # Middlebury Q (~43 MB), DA-V2-S + VDA-S
 python -I src/nyu/extract_nyu.py        # NYU .mat -> data/nyu/{test,train}_{rgb,depth}.npy + scene metadata
 ```
 
-The NYU file is fetched with 16 parallel range requests (`scripts/parallel_fetch.sh`), since the server limits per-connection speed. UniDepthV2-S (`lpiccinelli/unidepth-v2-vits14`) is downloaded from Hugging Face on first use. The video clip ships with the Video Depth Anything submodule.
+The NYU file is fetched with 16 parallel range requests (`scripts/parallel_fetch.sh`), since the server limits per-connection speed. UniDepthV2-S (`lpiccinelli/unidepth-v2-vits14`) is downloaded from Hugging Face on first use; so is UniDepthV2-L (`lpiccinelli/unidepth-v2-vitl14`, 1.35 GiB), which only the second round of Part 3 needs. The video clip ships with the Video Depth Anything submodule.
 
 Layout after download: `data/middlebury/MiddEval3/trainingQ/<scene>/`, `data/raw/nyu/`, `data/nyu/`, `checkpoints/`.
 
@@ -60,8 +61,16 @@ python -I src/improve/analyze_part3.py          # post-test description -> resul
 python -I src/improve/make_part3_figures.py     # figures/part3_*.png
 python -I src/improve/time_methods.py           # unchanged vs fixed focal, timed back to back -> results/part3_efficiency.csv
 python -I src/app/pointcloud.py                 # application: 3D scores, bird's-eye figure, orbit video
-python -I tests/test_calibration.py             # 14 checks on synthetic data, no dataset or GPU needed
+python -I tests/test_calibration.py             # 16 checks on synthetic data, no dataset or GPU needed
 python -I scripts/pack_results.py               # depth_results.zip
+
+# Part 3, second round: another model size and another camera (nothing about ViT-S is refitted or re-scored)
+python -I src/nyu/run_unidepth.py --split train --model l   # UniDepthV2-L, unchanged, on the 795 train images
+python -I src/improve/focal_sweep.py --model l              # its train response tables (~15 min)
+python -I src/improve/fit_calibration.py --model l          # -> results/part3_vitl_*.csv; writes results/part3_vitl_frozen.json once
+python -I src/improve/probe_middlebury.py                   # NYU-frozen numbers applied to the 15 Middlebury images -> results/part3_middlebury_*
+python -I src/improve/probe_middlebury.py --model l         # -> results/part3_vitl_middlebury_*
+python -I src/improve/make_generalization_figures.py        # figures/part3_generalization_*.png
 ```
 
 On Windows, scripts that import PyTorch do no plotting: matplotlib's text layout aborts with a duplicate `libiomp5md.dll` once PyTorch's OpenMP runtime is loaded. Plots are drawn in separate scripts from saved results.
@@ -203,7 +212,7 @@ M1 lowers test AbsRel by 11.4% and M2 by 21.6% (11.6% and 20.0% out of fold on t
 - Calibrating M2 on 5, 10 and 50 random train images gives 0.099, 0.097 and 0.095 on the other train images (0.0944 with all 795). M1 calibrated on a single image is worse on average than no calibration (0.133 against 0.118).
 - With one depth point per image carrying 20% noise, M2 breaks even at about 10 images and reaches 0.107 with 50.
 - Leaving one scene type out of the fit, M2 beats the unchanged model on all 10 held-out types and M1 on 9. The best focal still differs between scene types (408–518 px), so the fitted value is not a pure camera constant: it also absorbs scene-dependent depth bias.
-- A different camera would need its own calibration images. That is not tested here; the project has no second camera with metric ground truth in scope.
+- A different camera needs its own calibration images. The second round below tests this on Middlebury: neither fitted number carries over.
 
 **Expectations written before fitting**
 
@@ -226,6 +235,69 @@ M1 lowers test AbsRel by 11.4% and M2 by 21.6% (11.6% and 20.0% out of fold on t
 - **Largest loss under M2** (#40, bookstore): the model's own short focal estimate happened to pair with the right depth; replacing the camera breaks that pair (0.081 → 0.234; the calibrated camera is worse still, 0.266).
 - **Largest error after an oracle scale** (#201, bedroom): shape error next to in-painted ground truth; no scalar helps (0.381, still 0.335 with the image's own oracle scale).
 - **Largest gain under M2** (#184, study): a view through a doorway, still poor after the correction (0.563 → 0.382).
+
+### Part 3, second round: does it carry over?
+
+The first round left two questions open: is the fitted number a property of the camera, of the model, or only of this pair, and is "the best focal is not the true focal" specific to the small model? This round was designed after the first round's test results were known ([PART3_PLAN.md](PART3_PLAN.md) section 10, expectations again written before running). It adds no second improvement, refits nothing for ViT-S and does not score the ViT-S test split again.
+
+**Another model size: UniDepthV2-L on NYU train.** Same pipeline, focal grid and selection rule, with its own freeze (`results/part3_vitl_frozen.json`). AbsRel out of fold on the 795 train images, 5 folds grouped by scene:
+
+| | ViT-S | ViT-L |
+|---|---:|---:|
+| M0 unchanged | 0.1179 | 0.0838 |
+| M1 global depth scale | 0.1042 (s = 0.944) | 0.0783 (s = 0.969) |
+| M2 global focal length | 0.0944 (f = 488.4 px) | 0.0744 (f = 502.3 px) |
+| *D2 diagnostic: NYU's calibrated K* | 0.0971 | 0.0756 |
+| *D1 diagnostic: per-image oracle scale* | 0.0647 | 0.0515 |
+| M2's edge over M1 / fold-to-fold standard deviation | 0.0098 / 0.0053 | 0.0039 / 0.0062 |
+| Primary method by the rule | M2 | M1 |
+| Model's median focal estimate (true 519 px) | 573 px | 541 px |
+| Train images with a focal estimate below 400 px | 48 | 0 |
+| Focal at which the median depth is unbiased | 503 px | 510 px |
+| Predicted depth scales as focal^α | α = 0.43 | α = 0.45 |
+
+- **Both corrections shrink with the better camera estimate of the larger model:** M1 lowers train AbsRel by 6.5% (ViT-S: 11.6%) and M2 by 11.2% (20.0%).
+- **For ViT-L the rule picks M1.** M2 is still ahead, but by less than one fold-to-fold standard deviation.
+- **The best focal is again below the true one**, 502 px against 519 px, and again slightly better than the calibrated camera (0.0744 against 0.0756).
+- The ViT-L test split has not been scored: its freeze has to be committed first, as in the first round.
+
+**Another camera: the 15 Middlebury images of Part 1.** Ground-truth depth comes from the ground-truth disparity and `calib.txt`. Nothing is fitted on Middlebury; each row applies a number frozen on NYU. AbsRel is averaged over the 15 images, on all pixels with ground truth, without a depth cap; intervals are 95% bootstrap intervals over the 12 scenes (three images are a second exposure of a scene).
+
+| Row | ViT-S AbsRel | Change (interval), better / same / worse | ViT-L AbsRel | Change (interval), better / same / worse |
+|---|---:|---|---:|---|
+| Unchanged, RGB only | 0.238 | – | 0.211 | – |
+| NYU depth scale (× 0.944, × 0.969) | 0.218 | −0.020 (−0.045 to +0.013), 8 / 0 / 7 | 0.217 | +0.005 (−0.012 to +0.023), 4 / 1 / 10 |
+| NYU focal in pixels (488 px, 502 px, centered) | 0.222 | −0.016 (−0.055 to +0.025), 7 / 2 / 6 | 0.241 | +0.030 (−0.012 to +0.068), 3 / 0 / 12 |
+| NYU focal as a ratio of the calibrated focal (× 0.941, × 0.968) | 0.290 | +0.052 (−0.059 to +0.159), 5 / 0 / 10 | 0.214 | +0.002 (−0.083 to +0.084), 8 / 0 / 7 |
+| *Diagnostic: calibrated camera from `calib.txt`* | 0.314 | +0.076 (−0.050 to +0.190), 5 / 0 / 10 | 0.219 | +0.007 (−0.087 to +0.091), 8 / 0 / 7 |
+| *Diagnostic: per-image oracle scale* | 0.065 | −0.173 (−0.242 to −0.113) | 0.045 | −0.166 (−0.236 to −0.101) |
+
+![focal response on two datasets and two model sizes](figures/part3_generalization_focal.png)
+
+- **No number fitted on NYU carries over reliably.** Every interval of a non-oracle row includes zero, for both models. The NYU depth scale even changes sign: ViT-S predicts the median Middlebury image 15% too far, so a scale below 1 helps a little; ViT-L predicts it 12% too near, so the same kind of scale hurts.
+- **The true camera does not help here.** On NYU the calibrated camera was one of the best rows. On Middlebury it makes ViT-S worse on 10 of 15 images and leaves ViT-L where it was. Both models underestimate the focal length on all 15 images (median 68% and 63% of the calibrated value), and with the calibrated camera their depth is too far (+27% and +5% for the median image).
+- **The best focal ratio is not a constant of the model.** AbsRel is lowest at 0.94 (ViT-S) and 0.97 (ViT-L) times the calibrated focal on NYU, and at 0.58 and 0.76 on Middlebury. It is below 1 in all four cases, so the direction of the first-round finding holds; its size belongs to the data.
+- **What carries over is the slope.** Predicted depth scales as focal^0.43 and focal^0.45 on NYU and as focal^0.43 and focal^0.42 on Middlebury: both models follow the camera they are given to the same partial degree on both datasets.
+- **Consequence.** The fitted scalar calibrates one model on one camera and scene distribution. It should not be read as the camera's focal length, and a new camera needs its own labelled images (about 10 to 50 in the first round).
+
+![Middlebury image by image](figures/part3_generalization_middlebury.png)
+
+Limits of this probe: 15 images of 12 close-range indoor scenes (1.3–7.3 m) with fields of view of 17°–61° against NYU's 63°, so the intervals are wide. The focal ratios below 0.70 were added after the first run, because the minimum lay below the grid written down in the plan (open markers in the figure).
+
+**Expectations written before this round**
+
+| Expectation | Outcome | |
+|---|---|---|
+| The NYU focal in pixels is worse than the unchanged model on Middlebury | ViT-S 0.222 against 0.238; ViT-L 0.241 against 0.211 | did not hold for ViT-S |
+| The NYU depth scale makes more images worse than better | ViT-S 8 better, 7 worse; ViT-L 4 better, 10 worse | held for ViT-L only; the reason given (depth too near) was wrong for ViT-S |
+| The model's focal estimate is below the calibrated one, median ratio 0.6–0.95 | 15 of 15 images; 0.68 and 0.63 | held |
+| α in 0.3–0.6 on Middlebury | 0.43 and 0.42 | held |
+| The calibrated camera beats the unchanged model | 0.314 against 0.238; 0.219 against 0.211 | did not hold |
+| The best focal ratio on Middlebury is in 0.90–1.00 | 0.58 and 0.76 | did not hold |
+| ViT-L: median focal estimate within 5% of 519 px, under 2% of train images below 400 px | +4.2%, none | held |
+| ViT-L: s in 0.96–1.02, f in 480–519 px, α in 0.3–0.6 | 0.969, 502.3 px, 0.45 | held |
+| ViT-L: the rule picks M1 | M1 | held |
+| ViT-L on test: unchanged AbsRel in 0.05–0.08; M1 gains under 5%, M2 and the calibrated camera under 10% | not scored yet (train, out of fold: 0.084; 6.5%, 11.2%, 9.8%) | open |
 
 ### Application: metric point clouds
 

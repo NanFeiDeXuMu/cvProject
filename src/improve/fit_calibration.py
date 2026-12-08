@@ -6,7 +6,9 @@ power-law ablation, the saved train predictions. Writes results/part3_*.csv and,
 results/part3_frozen.json. An existing freeze is kept unless --refreeze is given, so that nothing
 can be re-fitted by accident after the test split has been scored.
 
-Usage: python -I src/improve/fit_calibration.py [--refreeze]
+--model l fits the UniDepthV2-L replication (PART3_PLAN.md section 10) into results/part3_vitl_*.
+
+Usage: python -I src/improve/fit_calibration.py [--refreeze] [--model s]
 """
 import argparse
 import json
@@ -22,18 +24,17 @@ import pandas as pd
 
 from src.improve.calibration import (ABS_REL, N_SAMPLES, ONE, SCALES, argmin_parabola, at_scale, fit_focal,
                                      fit_focal_and_scale, fit_focal_from_points, fit_focal_regression, fit_power,
-                                     fit_scale, fit_scale_from_points, focal_regression_scale, load_sweep, scene_folds)
-from src.utils import ROOT
+                                     fit_scale, fit_scale_from_points, focal_regression_scale, load_sweep, run_names,
+                                     scene_folds)
+from src.utils import ROOT, UNIDEPTH
 from src.utils.metrics import METRIC_NAMES, NYU_MIN_DEPTH, depth_metrics, nyu_eval_mask
 
-SWEEP = ROOT / "outputs/part3/train_sweep"
 RES = ROOT / "results"
-FROZEN = RES / "part3_frozen.json"
 NYU_FX = 518.8579  # NYU toolbox calibration; used for reporting only, never for fitting
 K_FOLDS, SEED = 5, 0
 
 LABELS = {
-    "M0": ("UniDepthV2-S, unchanged", 0, "nothing"),
+    "M0": ("{model}, unchanged", 0, "nothing"),
     "M1": ("global depth scale: Z' = s Z", 1, "train depth"),
     "M2": ("global focal length: infer with K(f)", 1, "train depth"),
     "A1": ("consensus focal: infer with K(median predicted fx)", 0, "train RGB only"),
@@ -46,11 +47,22 @@ LABELS = {
 RULE = ("Primary = whichever of M1 / M2 has the lower out-of-fold AbsRel on train (5 folds grouped by scene); "
         "if M2 wins by less than one fold-to-fold standard deviation, take the simpler M1. "
         "The standard deviation is the larger of std(M2 fold means) and std(per-fold M1 - M2 differences).")
-EXPECTED = {  # written in PART3_PLAN.md section 2 before any fit
-    "Q1": "s* in [0.94, 0.97]; M1 lowers test AbsRel by at most 5% relative; images already too near get worse",
-    "Q2": "f* in [500, 540] px; M2 test AbsRel in [0.090, 0.095]",
-    "Q3": "f* varies less across scene types than s*; <= 10 labelled images reach 98% of the full-fit gain",
-    "Q4": "after a per-image oracle scale, more than half of the raw error remains",
+EXPECTED = {  # written in PART3_PLAN.md before any fit: section 2 for ViT-S, section 10.2 for ViT-L
+    "s": {
+        "Q1": "s* in [0.94, 0.97]; M1 lowers test AbsRel by at most 5% relative; images already too near get worse",
+        "Q2": "f* in [500, 540] px; M2 test AbsRel in [0.090, 0.095]",
+        "Q3": "f* varies less across scene types than s*; <= 10 labelled images reach 98% of the full-fit gain",
+        "Q4": "after a per-image oracle scale, more than half of the raw error remains",
+    },
+    "l": {
+        "1": "M0 test AbsRel in [0.05, 0.08]",
+        "2": "median predicted fx on train within 5% of 518.9 px; fewer than 2% of train images below 400 px",
+        "3": "s* in [0.96, 1.02]; M1 lowers test AbsRel by less than 5% relative",
+        "4": "M2 lowers test AbsRel by less than 10% relative; f* in [480, 519] px",
+        "5": "the selection rule picks M1",
+        "6": "alpha = d log depth / d log focal in [0.3, 0.6]",
+        "7": "the calibrated K (D2) lowers test AbsRel by less than 10% relative",
+    },
 }
 
 
@@ -114,7 +126,7 @@ def train_diagnostics(sw):
         "median_fx_pred": np.median(fx), "fx_pred_over_nyu_fx": np.median(fx) / NYU_FX,
         "images_fx_below_400": int((fx < 400).sum()), "images_fx_560_640": int(((fx >= 560) & (fx < 640)).sum()),
         "corr_fx_error_vs_ratio": np.corrcoef(fx / NYU_FX - 1, ratio)[0, 1],
-        "abs_rel_fx_below_400": sw.raw_table[fx < 400, ONE, ABS_REL].mean(),
+        "abs_rel_fx_below_400": sw.raw_table[fx < 400, ONE, ABS_REL].mean() if (fx < 400).any() else None,  # ViT-L has none
     }
 
 
@@ -214,28 +226,33 @@ def leave_scene_type_out(sw, scene_types, min_images=20):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--refreeze", action="store_true", help="overwrite an existing results/part3_frozen.json")
+    ap.add_argument("--refreeze", action="store_true", help="overwrite an existing freeze")
+    ap.add_argument("--model", default="s", choices=list(UNIDEPTH), help="UniDepthV2 variant")
     args = ap.parse_args()
+    names = run_names(args.model)
+    FROZEN = names.frozen
+    res = lambda stem: RES / f"part3_{names.tag}{stem}"
+    descriptions = {m: LABELS[m][0].format(model=names.label) for m in LABELS}
     RES.mkdir(exist_ok=True)
 
-    sw = load_sweep(SWEEP)
+    sw = load_sweep(names.sweep)
     meta = json.load(open(ROOT / "data/nyu/train_meta.json"))
     scenes, scene_types = np.array([m["scene"] for m in meta]), np.array([m["scene_type"] for m in meta])
     n = len(meta)
     assert sw.raw_table.shape[0] == sw.tables.shape[1] == n == 795, (sw.raw_table.shape, sw.tables.shape, n)
-    pred_all = np.load(ROOT / "outputs/nyu/unidepthv2_s_train_depth.npy", mmap_mode="r")
+    pred_all = np.load(ROOT / f"outputs/nyu/{names.pred}_train_depth.npy", mmap_mode="r")
     gt_all = np.load(ROOT / "data/nyu/train_depth.npy", mmap_mode="r")
     methods = build_methods(sw, pred_all, gt_all)
     everything = np.arange(n)
 
     # E1
     diag = train_diagnostics(sw)
-    pd.DataFrame([diag]).to_csv(RES / "part3_train_diagnostics.csv", index=False, float_format="%.4f")
-    print("E1 train diagnostics:", json.dumps(clean(diag), indent=1))
+    pd.DataFrame([diag]).to_csv(res("train_diagnostics.csv"), index=False, float_format="%.4f")
+    print(f"{names.label}\nE1 train diagnostics:", json.dumps(clean(diag), indent=1))
 
     # E2 summary
     response, alpha = focal_response(sw)
-    response.to_csv(RES / "part3_focal_response.csv", index=False, float_format="%.5f")
+    response.to_csv(res("focal_response.csv"), index=False, float_format="%.5f")
     print("\nE2 focal response (train):\n" + response.to_string(index=False, float_format="%.4f"))
     print("alpha = d log depth / d log focal:", json.dumps(clean(alpha)))
 
@@ -245,8 +262,8 @@ def main():
     full = {m: clean(fit(everything)) for m, (fit, _) in methods.items()}
     cv_rows = []
     for m in methods:
-        label, n_params, uses = LABELS[m]
-        row = {"method": m, "description": label, "fitted_params": n_params, "uses": uses}
+        _, n_params, uses = LABELS[m]
+        row = {"method": m, "description": descriptions[m], "fitted_params": n_params, "uses": uses}
         row.update({f"oof_{k}": oof[m][:, j].mean() for j, k in enumerate(METRIC_NAMES)})
         row["fold_std_abs_rel"] = fold_mean[m][:, ABS_REL].std(ddof=1)
         row["images_better_than_M0"] = int((oof[m][:, ABS_REL] < oof["M0"][:, ABS_REL] - 0.005).sum())
@@ -255,11 +272,11 @@ def main():
         row["params_per_fold"] = json.dumps(fold_params[m])
         cv_rows.append(row)
     cv = pd.DataFrame(cv_rows)
-    cv.to_csv(RES / "part3_cv.csv", index=False, float_format="%.5f")
+    cv.to_csv(res("cv.csv"), index=False, float_format="%.5f")
     per_image = pd.DataFrame({"i": everything, "scene": scenes, "scene_type": scene_types, "fold": folds,
                               "fx_pred": sw.fx_pred, "median_gt_over_pred": sw.raw_ratio,
                               **{f"abs_rel_{m}": oof[m][:, ABS_REL] for m in methods}})
-    per_image.to_csv(RES / "part3_cv_per_image.csv", index=False, float_format="%.5f")
+    per_image.to_csv(res("cv_per_image.csv"), index=False, float_format="%.5f")
     print("\nE3 out-of-fold results on train (5 folds grouped by scene):")
     print(cv[["method", "description", "oof_abs_rel", "oof_rmse", "oof_delta1", "fold_std_abs_rel",
               "images_better_than_M0", "images_worse_than_M0", "params_full_train"]].to_string(index=False, float_format="%.4f"))
@@ -272,12 +289,12 @@ def main():
 
     # E4, E5
     eff = sample_efficiency(sw)
-    eff.to_csv(RES / "part3_sample_efficiency.csv", index=False, float_format="%.5f")
+    eff.to_csv(res("sample_efficiency.csv"), index=False, float_format="%.5f")
     clean_rows = eff[(eff.points_per_image == "all")]
     print("\nE4 calibration from n images, all pixels, no noise (held-out train AbsRel, mean over 200 draws):")
     print(clean_rows.pivot(index="images", columns="method", values="heldout_abs_rel_mean").to_string(float_format="%.4f"))
     lso = leave_scene_type_out(sw, scene_types)
-    lso.to_csv(RES / "part3_leave_scene_type_out.csv", index=False, float_format="%.5f")
+    lso.to_csv(res("leave_scene_type_out.csv"), index=False, float_format="%.5f")
     print("\nE5 leave one scene type out:\n" + lso.to_string(index=False, float_format="%.4f"))
 
     # freeze
@@ -286,6 +303,7 @@ def main():
         return
     git = lambda *a: subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     frozen = {
+        "model": UNIDEPTH[names.variant],
         "frozen_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "code_commit": git("rev-parse", "HEAD"),
         "uncommitted_changes_at_freeze": bool(git("status", "--porcelain")),
@@ -298,8 +316,8 @@ def main():
         "parameters": full,
         "camera_for_focal_methods": "fx = fy = f, principal point (320, 240); see run_unidepth.fixed_focal_K",
         "test_rows": {"main": ["M0", "M1", "M2", "A1"], "ablation": ["A2", "A3", "A4"], "diagnostic": ["D1", "D2"]},
-        "descriptions": {m: LABELS[m][0] for m in LABELS},
-        "expectations_written_before_fitting": EXPECTED,
+        "descriptions": descriptions,
+        "expectations_written_before_fitting": EXPECTED[names.variant],
         "train_findings": {"diagnostics": diag, "alpha_dlogdepth_dlogfocal": alpha,
                            "evaluated_focals_px": sw.focals, "continuous_optimal_focal_px": continuous_focal(sw, everything)},
     }

@@ -12,7 +12,9 @@ numbers are never reported as the reproduction result.
 with focal length F px and a centered principal point. F is fitted on the train split by
 src/improve/fit_calibration.py; it is not read from NYU's calibration file.
 
-Usage: python -I src/nyu/run_unidepth.py [--split test] [--gt_intrinsics | --fx F]
+--model l runs UniDepthV2-L instead; it exists only for the replication in PART3_PLAN.md section 10.
+
+Usage: python -I src/nyu/run_unidepth.py [--split test] [--gt_intrinsics | --fx F] [--model s]
 """
 import argparse
 import json
@@ -26,19 +28,19 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
-from src.utils import ROOT, add_third_party
+from src.utils import ROOT, UNIDEPTH, add_third_party
 from src.utils.camera import NYU_K, fixed_focal_K
 from src.utils.metrics import NYU_SHAPE
 from src.utils.profiler import GpuProfiler, disable_power_throttling, hardware_string
 
-MODEL_ID = "lpiccinelli/unidepth-v2-vits14"
+MODEL_ID = UNIDEPTH["s"]
 
 
-def load_model():
+def load_model(variant="s"):
     add_third_party("UniDepth")
     from unidepth.models import UniDepthV2
 
-    model = UniDepthV2.from_pretrained(MODEL_ID)
+    model = UniDepthV2.from_pretrained(UNIDEPTH[variant])
     model.interpolation_mode = "bilinear"
     return model.to("cuda").eval()
 
@@ -72,27 +74,29 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", default="test", choices=["test", "train"])
     ap.add_argument("--warmup", type=int, default=5)
+    ap.add_argument("--model", default="s", choices=list(UNIDEPTH), help="UniDepthV2 variant")
     camera_arg = ap.add_mutually_exclusive_group()
     camera_arg.add_argument("--gt_intrinsics", action="store_true", help="diagnostic: give the model NYU's calibrated camera")
     camera_arg.add_argument("--fx", type=float, help="Part 3: give every image a centered pinhole camera with this focal length (px)")
     args = ap.parse_args()
     disable_power_throttling()
 
-    model = load_model()
+    model = load_model(args.model)
+    base, title = f"unidepthv2_{args.model}", f"UniDepthV2-{args.model.upper()}"
     rgb = np.load(ROOT / f"data/nyu/{args.split}_rgb.npy", mmap_mode="r")
     n = len(rgb)
     preds = np.empty((n, *NYU_SHAPE), np.float32)
     intrinsics = np.empty((n, 3, 3), np.float32)
 
     if args.gt_intrinsics:
-        name, K = "unidepthv2_s_gtK", NYU_K
-        label, given = "UniDepthV2-S + GT intrinsics (diagnostic)", "RGB + NYU calibrated K"
+        name, K = f"{base}_gtK", NYU_K
+        label, given = f"{title} + GT intrinsics (diagnostic)", "RGB + NYU calibrated K"
     elif args.fx is not None:
-        name, K = f"unidepthv2_s_fx{args.fx:g}", fixed_focal_K(args.fx)
-        label, given = f"UniDepthV2-S + fixed focal {args.fx:g} px (train-fitted)", f"RGB + one fixed pinhole camera (f = {args.fx:g} px, centered)"
+        name, K = f"{base}_fx{args.fx:g}", fixed_focal_K(args.fx)
+        label, given = f"{title} + fixed focal {args.fx:g} px (train-fitted)", f"RGB + one fixed pinhole camera (f = {args.fx:g} px, centered)"
     else:
-        name, K = "unidepthv2_s", None
-        label, given = "UniDepthV2-S (zero-shot, RGB only)", "RGB only"
+        name, K = base, None
+        label, given = f"{title} (zero-shot, RGB only)", "RGB only"
 
     with torch.no_grad():
         for _ in range(args.warmup):
@@ -110,7 +114,7 @@ def main():
     np.save(out_dir / f"{name}_{args.split}_depth.npy", preds)
     np.save(out_dir / f"{name}_{args.split}_intrinsics.npy", intrinsics)
     stats = {
-        "model": MODEL_ID,
+        "model": UNIDEPTH[args.model],
         "label": label,
         "split": args.split,
         "images": n,

@@ -1,0 +1,147 @@
+{
+  "model": "lpiccinelli/unidepth-v2-vitl14",
+  "frozen_at": "2026-12-08T15:41:59+09:00",
+  "code_commit": "a8412803ca5bf1efe7d46ce98757f0cf8409e07d",
+  "uncommitted_changes_at_freeze": true,
+  "fitted_on": {
+    "split": "NYU Depth V2 train",
+    "images": 795,
+    "scenes": 249,
+    "test_images_used": 0
+  },
+  "protocol": "480x640, crop [45:471, 41:601], GT in [0.001, 10] m, correction applied before clipping the prediction to that range, per-image metrics averaged over images, no test-time alignment",
+  "selection_rule": "Primary = whichever of M1 / M2 has the lower out-of-fold AbsRel on train (5 folds grouped by scene); if M2 wins by less than one fold-to-fold standard deviation, take the simpler M1. The standard deviation is the larger of std(M2 fold means) and std(per-fold M1 - M2 differences).",
+  "selection": {
+    "oof_abs_rel": {
+      "M0": 0.083781,
+      "M1": 0.078309,
+      "M2": 0.074382,
+      "A1": 0.081426,
+      "A2": 0.075154,
+      "A3": 0.074127,
+      "A4": 0.077883,
+      "D1": 0.051526,
+      "D2": 0.075557
+    },
+    "M2_advantage_over_M1": 0.003927,
+    "fold_std": 0.006244,
+    "primary": "M1"
+  },
+  "parameters": {
+    "M0": {},
+    "M1": {
+      "s": 0.968849
+    },
+    "M2": {
+      "f": 502.27
+    },
+    "A1": {
+      "f": 540.74,
+      "median_fx_pred": 540.739563
+    },
+    "A2": {
+      "a": -0.045004,
+      "b": -0.730477
+    },
+    "A3": {
+      "f": 440.0,
+      "s": 1.063813
+    },
+    "A4": {
+      "s": 0.94959,
+      "gamma": 1.021722
+    },
+    "D1": {},
+    "D2": {}
+  },
+  "camera_for_focal_methods": "fx = fy = f, principal point (320, 240); see run_unidepth.fixed_focal_K",
+  "test_rows": {
+    "main": [
+      "M0",
+      "M1",
+      "M2",
+      "A1"
+    ],
+    "ablation": [
+      "A2",
+      "A3",
+      "A4"
+    ],
+    "diagnostic": [
+      "D1",
+      "D2"
+    ]
+  },
+  "descriptions": {
+    "M0": "UniDepthV2-L, unchanged",
+    "M1": "global depth scale: Z' = s Z",
+    "M2": "global focal length: infer with K(f)",
+    "A1": "consensus focal: infer with K(median predicted fx)",
+    "A2": "depth scale from the predicted focal: log s = a + b log fx",
+    "A3": "global focal length + residual depth scale",
+    "A4": "power law: Z' = s Z^gamma",
+    "D1": "diagnostic: per-image median scale (uses each image's own GT)",
+    "D2": "diagnostic: NYU calibrated K"
+  },
+  "expectations_written_before_fitting": {
+    "1": "M0 test AbsRel in [0.05, 0.08]",
+    "2": "median predicted fx on train within 5% of 518.9 px; fewer than 2% of train images below 400 px",
+    "3": "s* in [0.96, 1.02]; M1 lowers test AbsRel by less than 5% relative",
+    "4": "M2 lowers test AbsRel by less than 10% relative; f* in [480, 519] px",
+    "5": "the selection rule picks M1",
+    "6": "alpha = d log depth / d log focal in [0.3, 0.6]",
+    "7": "the calibrated K (D2) lowers test AbsRel by less than 10% relative"
+  },
+  "train_findings": {
+    "diagnostics": {
+      "images": 795,
+      "abs_rel": 0.083781,
+      "rmse": 0.365814,
+      "delta1": 0.944222,
+      "median_gt_over_pred": 0.975473,
+      "ratio_q25": 0.938212,
+      "ratio_q75": 1.011498,
+      "images_pred_too_far_10pct": 86,
+      "images_pred_too_near_10pct": 12,
+      "median_fx_pred": 540.739563,
+      "fx_pred_over_nyu_fx": 1.042173,
+      "images_fx_below_400": 0,
+      "images_fx_560_640": 87,
+      "corr_fx_error_vs_ratio": -0.36704,
+      "abs_rel_fx_below_400": null
+    },
+    "alpha_dlogdepth_dlogfocal": {
+      "all_focals": {
+        "median": 0.454057,
+        "q25": 0.432689,
+        "q75": 0.47682
+      },
+      "within_13pct_of_nyu_fx": {
+        "median": 0.452283,
+        "q25": 0.429751,
+        "q75": 0.482109
+      }
+    },
+    "evaluated_focals_px": [
+      360.0,
+      400.0,
+      440.0,
+      470.0,
+      484.8,
+      490.0,
+      494.9,
+      502.27,
+      505.0,
+      515.1,
+      518.86,
+      525.2,
+      535.0,
+      540.74,
+      550.0,
+      600.0,
+      640.0,
+      700.0
+    ],
+    "continuous_optimal_focal_px": 502.323461
+  }
+}

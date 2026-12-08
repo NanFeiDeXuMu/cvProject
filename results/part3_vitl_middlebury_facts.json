@@ -1,0 +1,32 @@
+{
+  "model": "lpiccinelli/unidepth-v2-vitl14",
+  "images": 15,
+  "scenes": 12,
+  "nyu_freeze": {
+    "file": "part3_vitl_frozen.json",
+    "frozen_at": "2026-12-08T15:41:59+09:00",
+    "s": 0.968849,
+    "f_px": 502.27,
+    "f_over_nyu_calibrated_fx": 0.9680299561179385
+  },
+  "protocol": "valid = finite positive GT disparity; no crop, no depth cap, predictions floored at 0.001 m; per-image metrics averaged over the 15 images; nothing fitted on Middlebury",
+  "fx_pred_over_calib": {
+    "median": 0.6343027353286743,
+    "min": 0.5237130522727966,
+    "max": 0.8793944716453552,
+    "images_below_1": 15
+  },
+  "oracle_scale_P0": {
+    "median": 1.1410198197652703,
+    "min": 0.8062720983925261,
+    "max": 2.0352270711437734
+  },
+  "response": {
+    "r_min_abs_rel": 0.7640363877263823,
+    "r_unbiased": 0.8380633226787262,
+    "r_min_abs_rel_planned_grid": 0.7640363877263823,
+    "alpha_median": 0.42359374815175116,
+    "alpha_q25": 0.3276080129617951,
+    "alpha_q75": 0.4520112360811096
+  }
+}

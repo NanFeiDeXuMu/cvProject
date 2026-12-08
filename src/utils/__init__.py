@@ -3,6 +3,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 THIRD_PARTY = ROOT / "third_party"
+# UniDepthV2 variant -> Hugging Face id. "s" is the model of Parts 2 and 3; "l" only replicates Part 3 (PART3_PLAN.md section 10).
+UNIDEPTH = {"s": "lpiccinelli/unidepth-v2-vits14", "l": "lpiccinelli/unidepth-v2-vitl14"}
 
 
 def add_third_party(name):

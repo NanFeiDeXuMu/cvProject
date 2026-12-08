@@ -144,6 +144,19 @@ def test_backproject_places_pixels_where_the_camera_says():
     assert np.allclose(wide[..., :2], 2 * points[..., :2])
 
 
+def test_run_names_keep_the_first_round_paths_for_vit_s():
+    s, l = cal.run_names("s"), cal.run_names("l")
+    assert (s.frozen.name, s.sweep.name, s.pred, s.tag) == ("part3_frozen.json", "train_sweep", "unidepthv2_s", "")
+    assert (l.frozen.name, l.sweep.name, l.pred, l.tag) == ("part3_vitl_frozen.json", "train_sweep_vitl", "unidepthv2_l", "vitl_")
+    assert s.frozen.parent == l.frozen.parent and s.sweep.parent == l.sweep.parent
+
+
+def test_zero_crossing_interpolates_and_reports_no_crossing():
+    assert np.isclose(cal.zero_crossing([0.0, 1.0, 2.0], [-1.0, 1.0, 3.0]), 0.5)
+    assert np.isclose(cal.zero_crossing([0.0, 1.0, 2.0], [-2.0, -1.0, 0.0]), 2.0)
+    assert np.isnan(cal.zero_crossing([0.0, 1.0, 2.0], [0.2, 0.5, 0.9]))
+
+
 if __name__ == "__main__":
     tests = [(k, v) for k, v in sorted(globals().items()) if k.startswith("test_")]
     for name, fn in tests:

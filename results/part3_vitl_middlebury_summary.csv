@@ -1,0 +1,7 @@
+row,description,abs_rel,rmse,delta1,median_pred_over_gt,d_abs_rel,d_abs_rel_ci_lo,d_abs_rel_ci_hi,better,same,worse
+P0,"unchanged, RGB only",0.21129,0.56896,0.51466,0.87641,,,,,,
+P1,NYU depth scale: s * P0,0.21668,0.58408,0.55406,0.84911,0.00540,-0.01198,0.02276,4.00000,1.00000,10.00000
+P2,"NYU focal in pixels, centered principal point",0.24125,0.65280,0.47727,0.75443,0.02997,-0.01235,0.06772,3.00000,0.00000,12.00000
+P3,NYU focal as a ratio of the calibrated focal,0.21365,0.58695,0.57663,1.04279,0.00236,-0.08275,0.08400,8.00000,0.00000,7.00000
+PK,diagnostic: calibrated camera from calib.txt,0.21868,0.59924,0.58773,1.05219,0.00739,-0.08691,0.09095,8.00000,0.00000,7.00000
+PO,diagnostic: per-image oracle scale,0.04507,0.15790,0.96844,1.00000,-0.16622,-0.23573,-0.10118,12.00000,2.00000,1.00000

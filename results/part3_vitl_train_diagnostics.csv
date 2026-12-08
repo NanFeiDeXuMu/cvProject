@@ -1,0 +1,2 @@
+images,abs_rel,rmse,delta1,median_gt_over_pred,ratio_q25,ratio_q75,images_pred_too_far_10pct,images_pred_too_near_10pct,median_fx_pred,fx_pred_over_nyu_fx,images_fx_below_400,images_fx_560_640,corr_fx_error_vs_ratio,abs_rel_fx_below_400
+795,0.0838,0.3658,0.9442,0.9755,0.9382,1.0115,86,12,540.7396,1.0422,0,87,-0.3670,

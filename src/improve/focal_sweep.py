@@ -16,8 +16,9 @@ Finished settings are skipped on re-runs.
 No plotting here: matplotlib after torch's OpenMP runtime aborts on Windows. fit_calibration.py draws.
 
 Usage: python -I src/nyu/run_unidepth.py --split train      (once, first)
-       python -I src/improve/focal_sweep.py
+       python -I src/improve/focal_sweep.py [--model s]
 """
+import argparse
 import sys
 from pathlib import Path
 
@@ -27,12 +28,11 @@ import numpy as np
 import torch
 from tqdm import tqdm
 
-from src.improve.calibration import ABS_REL, N_SAMPLES, ONE, SCALES, argmin_parabola, sample_pixels, scale_table
+from src.improve.calibration import ABS_REL, N_SAMPLES, ONE, SCALES, argmin_parabola, run_names, sample_pixels, scale_table
 from src.nyu.run_unidepth import NYU_K, fixed_focal_K, load_model, predict
-from src.utils import ROOT
+from src.utils import ROOT, UNIDEPTH
 from src.utils.metrics import NYU_MAX_DEPTH, NYU_MIN_DEPTH, nyu_eval_mask
 
-OUT = ROOT / "outputs/part3/train_sweep"
 COARSE = [360, 400, 440, 470, 490, 505, 518.86, 535, 550, 600, 640, 700]  # px; 518.86 is NYU's calibrated fx
 REFINE = [0.96, 0.98, 1.02, 1.04]  # multiples of the coarse minimum
 SAME = 0.003  # focals closer than 0.3% count as already evaluated
@@ -56,7 +56,7 @@ def metric_table(p, g, scales):
 class Train:
     """Train images, ground truth, evaluation masks and the fixed sample pixels."""
 
-    def __init__(self):
+    def __init__(self, out):
         self.rgb = np.load(ROOT / "data/nyu/train_rgb.npy", mmap_mode="r")
         self.gt = np.load(ROOT / "data/nyu/train_depth.npy", mmap_mode="r")
         self.n = len(self.gt)
@@ -64,8 +64,8 @@ class Train:
         self.masks = [nyu_eval_mask(np.asarray(self.gt[i])) for i in tqdm(range(self.n), desc="masks")]
         self.sample_idx = np.stack([sample_pixels(m, i) for i, m in enumerate(self.masks)])
         gt_samples = np.stack([np.asarray(self.gt[i]).ravel()[self.sample_idx[i]] for i in range(self.n)])
-        OUT.mkdir(parents=True, exist_ok=True)
-        np.savez(OUT / "common.npz", gt_samples=gt_samples, sample_idx=self.sample_idx, scales=SCALES)
+        out.mkdir(parents=True, exist_ok=True)
+        np.savez(out / "common.npz", gt_samples=gt_samples, sample_idx=self.sample_idx, scales=SCALES)
 
     def score(self, i, depth):
         """depth: 480x640 float32 GPU tensor -> (table [S, 7], samples [n], median GT / pred)."""
@@ -90,22 +90,26 @@ class Train:
         return table[:, ONE, ABS_REL].mean()
 
 
-def fixed_path(f):
-    return OUT / f"fx_{f:07.2f}.npz"
+def fixed_path(out, f):
+    return out / f"fx_{f:07.2f}.npz"
 
 
-def evaluated():
+def evaluated(out):
     """{focal: mean train AbsRel at scale 1} of every fixed-focal pass on disk."""
-    return {float(d["fx"]): float(d["table"][:, ONE, ABS_REL].mean()) for d in map(np.load, sorted(OUT.glob("fx_*.npz")))}
+    return {float(d["fx"]): float(d["table"][:, ONE, ABS_REL].mean()) for d in map(np.load, sorted(out.glob("fx_*.npz")))}
 
 
 @torch.no_grad()
 def main():
-    train = Train()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default="s", choices=list(UNIDEPTH), help="UniDepthV2 variant")
+    names = run_names(ap.parse_args().model)
+    OUT = names.sweep
+    train = Train(OUT)
 
     # raw: tables from the saved unchanged-model predictions, no inference
-    raw_depth = np.load(ROOT / "outputs/nyu/unidepthv2_s_train_depth.npy", mmap_mode="r")
-    raw_K = np.load(ROOT / "outputs/nyu/unidepthv2_s_train_intrinsics.npy")
+    raw_depth = np.load(ROOT / f"outputs/nyu/{names.pred}_train_depth.npy", mmap_mode="r")
+    raw_K = np.load(ROOT / f"outputs/nyu/{names.pred}_train_intrinsics.npy")
     assert len(raw_depth) == train.n
     if not (OUT / "raw.npz").exists():
         train.run(OUT / "raw.npz", lambda i: (torch.from_numpy(np.array(raw_depth[i])).cuda(), raw_K[i]))
@@ -115,7 +119,7 @@ def main():
         got = raw["table"][i][[int(np.argmin(np.abs(SCALES - 0.9))), ONE]]
         assert np.allclose(got, ref, rtol=1e-4, atol=1e-5), (i, got, ref)
 
-    model = load_model()
+    model = load_model(names.variant)
 
     def fixed(K):
         def depth_of(i):
@@ -125,9 +129,9 @@ def main():
 
     def run_focal(f):
         f = round(float(f), 2)
-        if any(abs(f / done - 1) < SAME for done in evaluated()):
+        if any(abs(f / done - 1) < SAME for done in evaluated(OUT)):
             return
-        train.run(fixed_path(f), fixed(fixed_focal_K(f)), fx=f)
+        train.run(fixed_path(OUT, f), fixed(fixed_focal_K(f)), fx=f)
 
     if not (OUT / "nyuK.npz").exists():
         train.run(OUT / "nyuK.npz", fixed(NYU_K))
@@ -136,16 +140,16 @@ def main():
     for f in COARSE + [consensus]:
         run_focal(f)
 
-    done = evaluated()
+    done = evaluated(OUT)
     coarse_best = min(done, key=done.get)
     for m in REFINE:
         run_focal(coarse_best * m)
 
-    done = dict(sorted(evaluated().items()))
+    done = dict(sorted(evaluated(OUT).items()))
     run_focal(np.exp(argmin_parabola(np.log(list(done)), list(done.values()))))
 
-    done = dict(sorted(evaluated().items()))
-    print(f"\nraw (model's own camera): train AbsRel {raw['table'][:, ONE, ABS_REL].mean():.4f}, "
+    done = dict(sorted(evaluated(OUT).items()))
+    print(f"\n{names.label}, raw (model's own camera): train AbsRel {raw['table'][:, ONE, ABS_REL].mean():.4f}, "
           f"median fx {consensus:.2f} px, median GT/pred {np.median(raw['med_ratio']):.3f}")
     print(f"NYU calibrated K (diagnostic): train AbsRel {np.load(OUT / 'nyuK.npz')['table'][:, ONE, ABS_REL].mean():.4f}")
     for f, a in done.items():

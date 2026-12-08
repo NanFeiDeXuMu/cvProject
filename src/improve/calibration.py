@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import numpy as np
 from scipy.optimize import minimize
 
+from src.utils import ROOT, UNIDEPTH
 from src.utils.metrics import METRIC_NAMES, NYU_MAX_DEPTH, NYU_MIN_DEPTH, depth_metrics
 
 SCALES = np.round(np.arange(0.60, 1.6001, 0.005), 3)  # 201 values
@@ -24,6 +25,20 @@ N_SAMPLES = 2000  # pixels kept per train image for the sparse / noisy calibrati
 ABS_REL = METRIC_NAMES.index("abs_rel")
 F_REF = 550.0  # px; only centers the regressor of fit_focal_regression
 assert SCALES[ONE] == 1.0
+
+
+def run_names(variant="s"):
+    """Where the Part 3 files of one UniDepthV2 variant live. ViT-S keeps the names of the first round."""
+    assert variant in UNIDEPTH, variant
+    tag = "" if variant == "s" else f"vit{variant}_"
+    return SimpleNamespace(
+        variant=variant,
+        label=f"UniDepthV2-{variant.upper()}",
+        pred=f"unidepthv2_{variant}",  # outputs/nyu/<pred>_<split>_depth.npy
+        tag=tag,  # results/part3_<tag>*.csv
+        sweep=ROOT / "outputs/part3" / f"train_sweep{tag and '_' + tag[:-1]}",
+        frozen=ROOT / "results" / f"part3_{tag}frozen.json",
+    )
 
 
 # ---------- tables ----------
@@ -88,6 +103,15 @@ def scene_folds(scenes, k=5, seed=0):
 
 
 # ---------- one-dimensional fits ----------
+
+def zero_crossing(x, y):
+    """x where y, sampled on increasing x, first crosses zero (linear interpolation); nan if it never does."""
+    x, y = np.asarray(x, np.float64), np.asarray(y, np.float64)
+    for j in range(len(x) - 1):
+        if y[j] == 0 or y[j] * y[j + 1] < 0:
+            return float(x[j] - y[j] * (x[j + 1] - x[j]) / (y[j + 1] - y[j]))
+    return float(x[-1]) if y[-1] == 0 else float("nan")
+
 
 def argmin_parabola(x, y):
     """Minimum of y(x) on a grid, refined with the parabola through the lowest point and its neighbours."""
