@@ -1,12 +1,17 @@
 """Pack the deliverables into depth_results.zip (handout section 2, "Depth Demo & Video").
 
+The archive is not tracked. The two videos are also copied to demo/, which is tracked, so that
+they can be watched on GitHub without running anything.
+
 Usage: python -I scripts/pack_results.py
 """
+import shutil
 import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+DEMO = ROOT / "demo"
 FILES = [
     ("outputs/video/davis_rollercoaster_side_by_side.mp4", "davis_rollercoaster_side_by_side.mp4"),
     ("outputs/app/pointcloud_orbit.mp4", "pointcloud_orbit.mp4"),
@@ -49,6 +54,11 @@ def main():
         for info in z.infolist():
             print(f"  {info.filename:40s} {info.file_size / 2**20:6.2f} MiB")
     print(f"wrote {out.name} ({out.stat().st_size / 2**20:.2f} MiB)")
+    DEMO.mkdir(exist_ok=True)
+    videos = [(src, name) for src, name in FILES if name.endswith(".mp4")]
+    for src, name in videos:
+        shutil.copyfile(ROOT / src, DEMO / name)
+    print(f"copied {len(videos)} videos to {DEMO.name}/")
 
 
 if __name__ == "__main__":

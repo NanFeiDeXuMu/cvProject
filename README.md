@@ -62,7 +62,7 @@ python -I src/improve/make_part3_figures.py     # figures/part3_*.png
 python -I src/improve/time_methods.py           # unchanged vs fixed focal, timed back to back -> results/part3_efficiency.csv
 python -I src/app/pointcloud.py                 # application: 3D scores, bird's-eye figure, orbit video
 python -I tests/test_calibration.py             # 16 checks on synthetic data, no dataset or GPU needed
-python -I scripts/pack_results.py               # depth_results.zip
+python -I scripts/pack_results.py               # depth_results.zip, and the two videos copied to demo/
 
 # Part 3, second round: another model size and another camera (nothing about ViT-S is refitted or re-scored)
 python -I src/nyu/run_unidepth.py --split train --model l   # UniDepthV2-L, unchanged, on the 795 train images
@@ -131,7 +131,7 @@ Each method gets one normalization, the 2nd-98th percentile of its own predictio
 
 Times include pre/post-processing; VDA's time is one call over the whole clip divided by 70. VDA processes 32-frame windows with 10-frame overlap, which accounts for most of its memory.
 
-Side-by-side video (RGB | frame-wise | video): `outputs/video/davis_rollercoaster_side_by_side.mp4`.
+Side-by-side video (RGB | frame-wise | video): [demo/davis_rollercoaster_side_by_side.mp4](demo/davis_rollercoaster_side_by_side.mp4) (3 MB; the scripts write it to `outputs/video/`).
 
 ![video key frames](figures/video_keyframes.png)
 
@@ -336,13 +336,13 @@ A point cloud needs the camera as well as the depth, so it shows what AbsRel can
 
 ![point clouds from above](figures/part3_app_pointcloud.png)
 
-Bird's-eye views with a 1 m grid for three scenes picked by rule. The orbit video `outputs/app/pointcloud_orbit.mp4` shows the same three scenes as colored clouds (GT | unchanged | M2) from one moving virtual camera; stills:
+Bird's-eye views with a 1 m grid for three scenes picked by rule. The orbit video [demo/pointcloud_orbit.mp4](demo/pointcloud_orbit.mp4) (4 MB; written to `outputs/app/`) shows the same three scenes as colored clouds (GT | unchanged | M2) from one moving virtual camera; stills:
 
 ![orbit stills](figures/part3_app_pointcloud_views.png)
 
 ## depth_results.zip
 
-`python -I scripts/pack_results.py` packs the two deliverables: the side-by-side RGB / frame-wise / video depth comparison on the rollercoaster clip (`outputs/video/davis_rollercoaster_side_by_side.mp4`) and the application output (`outputs/app/pointcloud_orbit.mp4` with the bird's-eye figure).
+`python -I scripts/pack_results.py` packs the two deliverables: the side-by-side RGB / frame-wise / video depth comparison on the rollercoaster clip (`outputs/video/davis_rollercoaster_side_by_side.mp4`) and the application output (`outputs/app/pointcloud_orbit.mp4` with the bird's-eye figure). The archive is submitted on Canvas and is not kept in this repository. The same script copies the two videos to [demo/](demo/), which is tracked, so they can be watched here without running anything.
 
 ## Acknowledgements
 
