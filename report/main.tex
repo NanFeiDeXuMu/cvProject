@@ -1,0 +1,231 @@
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage{cvpr}
+\input{preamble}
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+\def\confName{CVPR}
+\def\confYear{2027}
+\title{Monocular Metric Depth and Video Consistency:\\A Controlled Study of Geometry, Foundation Models, and Camera Calibration}
+\author{AIAA 3201 Project Team\\Introduction to Computer Vision}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This project studies monocular depth through three complementary settings: calibrated stereo geometry, zero-shot metric prediction on NYU Depth V2, and relative depth estimation on a short video. We implement StereoBM and StereoSGBM baselines on the 15 Middlebury trainingQ pairs, evaluate UniDepthV2-S on all 654 NYU test images under the course protocol, and compare frame-wise Depth Anything V2-S with offline Video Depth Anything-S on the supplied rollercoaster clip. We then investigate one lightweight improvement: calibration from the 795 NYU training images, comparing a global depth multiplier with a single fixed focal length supplied to the model. The fixed-focal variant reduces test AbsRel from 0.1145 to 0.0898, while an independent ViT-L round and a zero-fit Middlebury probe show that calibration gains depend on both model and camera. A point-cloud application makes the coupled depth and intrinsics errors visible. The experiments emphasize protocol-controlled evaluation, temporal behavior, and limitations such as scene-dependent calibration and non-transfer across cameras.
+
+\textbf{[PUBLIC GITHUB REPOSITORY LINK -- verify or replace before submission: \url{https://github.com/NanFeiDeXuMu/cvProject}]}
+\end{abstract}
+
+\section{Introduction}
+Depth estimation connects image appearance to three-dimensional structure, but the meaning and reliability of a prediction depend on how it is produced. Stereo matching recovers depth from calibrated geometry; a monocular foundation model can infer metric depth from one RGB image, but must also estimate or assume camera intrinsics; and video models exploit temporal context to stabilize relative depth without necessarily recovering metric scale. These settings are related, yet their outputs cannot be compared without respecting their distinct calibration and evaluation protocols.
+
+This project answers three practical questions. First, how do classical block matching and semi-global matching behave on rectified stereo pairs when invalid predictions are measured explicitly? Second, how accurately does a pretrained monocular model recover metric depth on NYU Depth V2 without test-time scale alignment, and how does a video depth model compare with independent frame inference on a clip that has no depth ground truth? Third, can a small train-only calibration improve metric depth, and does its benefit carry across model sizes and cameras?
+
+We implement a complete evaluation pipeline around fixed datasets, masks, and saved floating-point predictions. On Middlebury, StereoBM, StereoSGBM, and an explicit left-right consistency variant are measured using disparity error, valid-prediction coverage, and depth error. On NYU, UniDepthV2-S is evaluated on all 654 test images with the course Eigen crop, bounded metric range, per-image scores, and no scale alignment. On the 70-frame DAVIS rollercoaster clip, Depth Anything V2-S frame-wise inference is compared to offline Video Depth Anything-S using a shared set of frames and clip-frozen visualization ranges. Finally, a single global depth scale and a single fixed focal length are fitted on NYU train, selected using scene-grouped cross-validation, frozen, and evaluated on test. A colored point-cloud application uses both depth and camera estimates to expose errors that a scalar depth metric can hide.
+
+Our contributions are an auditable implementation of these protocols; a set of per-scene, per-image, temporal, and efficiency measurements; a controlled camera-input calibration study with held-out evaluation; and a second-round analysis showing that the selected calibration is not a universal camera constant. The principal result is that supplying one train-fitted focal length improves UniDepthV2-S NYU test AbsRel by 21.6% relative to its RGB-only baseline, but the NYU calibration does not reliably transfer to Middlebury.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[font=\small, node distance=7mm and 10mm,
+  box/.style={draw=black!55, rounded corners=2pt, fill=blue!4, align=center, minimum height=9mm, text width=27mm},
+  data/.style={draw=black!45, rounded corners=2pt, fill=orange!9, align=center, minimum height=9mm, text width=24mm},
+  result/.style={draw=black!45, rounded corners=2pt, fill=green!8, align=center, minimum height=9mm, text width=28mm},
+  arr/.style={-latex, thick, draw=black!65}]
+\node[data] (mb) {Middlebury\\trainingQ pairs + calibration};
+\node[box, right=of mb] (stereo) {BM / SGBM / LR check};
+\node[result, right=of stereo] (stout) {Disparity, metric depth,\\coverage and error};
+\node[data, below=of mb] (nyu) {NYU RGB + depth\\795 train / 654 test};
+\node[box, right=of nyu] (uni) {UniDepthV2-S\\RGB-only baseline};
+\node[box, right=of uni] (fit) {Train-only scale or focal\\5-fold scene CV, freeze};
+\node[result, right=of fit] (eval) {Held-out NYU metrics\\and point clouds};
+\node[data, below=of nyu] (clip) {DAVIS rollercoaster\\70 supplied frames};
+\node[box, right=of clip] (models) {DA-V2-S frame-wise\\vs. VDA-S offline};
+\node[result, right=of models] (video) {Fixed-range video, x--t slice,\\temporal error and efficiency};
+\draw[arr] (mb)--(stereo); \draw[arr] (stereo)--(stout);
+\draw[arr] (nyu)--(uni); \draw[arr] (uni)--(fit); \draw[arr] (fit)--(eval);
+\draw[arr] (clip)--(models); \draw[arr] (models)--(video);
+\end{tikzpicture}
+\caption{Project roadmap. Each dataset has a separate task-specific protocol. Calibration parameters are selected using NYU training scenes, frozen before test evaluation, and applied without fitting to Middlebury. Video depth remains relative and is compared qualitatively and with an optional flow-warped temporal diagnostic.}
+\label{fig:pipeline}
+\end{figure*}
+
+\section{Related Work}
+\paragraph{Stereo geometry and depth datasets.} Semi-global matching aggregates matching costs along multiple paths to balance local detail and smoothness, and remains a practical classical stereo baseline \cite{hirschmuller2008}. The KITTI benchmark established large-scale evaluation for outdoor stereo and autonomous driving \cite{geiger2012}; our stereo exercise instead uses Middlebury v3 trainingQ imagery and its per-scene calibration \cite{scharstein2014}. NYU Depth V2 supplies indoor RGB-D images, depth maps, and scene labels for metric monocular evaluation \cite{silberman2012}. The TUM RGB-D benchmark is another important indoor RGB-D resource, especially for visual odometry and mapping \cite{sturm2012}. We use only the datasets specified for this project.
+
+\paragraph{Monocular depth and pretrained models.} Dense Prediction Transformers showed that transformer encoders can support dense prediction across tasks \cite{ranftl2021}. Depth Anything and its V2 successor use large-scale unlabeled or pseudo-labeled data to improve robust monocular relative-depth estimation \cite{depthanything2024,depthanythingv22024}. Metric depth models address absolute scale and camera geometry more directly. UniDepth predicts metric depth and camera parameters from a single image \cite{unidepth2024}; UniDepthV2 improves this framework and is the model evaluated here \cite{unidepthv2}. Depth Pro is a separate high-resolution metric monocular estimator and is listed in the project reading set, although it is not run in our experiments \cite{depthpro2025}. This distinction matters: the present report evaluates pretrained models under a course protocol and does not claim to reproduce their published benchmark scores.
+
+\paragraph{Temporal depth.} RAFT estimates optical flow through recurrent all-pairs field transforms and provides a strong correspondence model for temporal diagnostics \cite{teed2020}. Video Depth Anything extends depth estimation to long videos with temporal modeling and produces temporally more stable relative depth than independent frame predictions in many scenes \cite{videodepthanything2025}. Our comparison uses the official small variants on a single supplied clip. Because no clip depth ground truth is provided, temporal error is a diagnostic, not a metric-accuracy score.
+
+\section{Method}
+\subsection{Classical stereo}
+For each of the 15 Middlebury trainingQ scenes, we read the rectified left/right images, calibration, and left disparity ground truth. OpenCV fixed-point disparity is converted to pixels by dividing by 16. Predictions with disparity $d\leq 0$ are marked invalid. The optional left-right (LR) check computes disparity in both directions and retains a left pixel only when $|d_L(x)-d_R(x-d_L(x))|\leq1$ pixel. Metric depth follows the calibrated relation
+\begin{equation}
+Z=\frac{fB}{d+d_{offs}}\;10^{-3}\ \text{m},
+\end{equation}
+where baseline $B$ is in millimeters and $f$ is the calibrated focal length. We report disparity MAE over valid prediction/ground-truth intersections, the fraction of ground-truth-valid pixels receiving predictions, bad-2.0 rate, non-occluded MAE, and depth AbsRel. StereoBM uses a 15-pixel block; SGBM uses a 5-pixel block, 3-way mode, and parameters scaled by block area. The same scenes and calibration are used for all methods.
+
+\subsection{Metric monocular depth on NYU}
+UniDepthV2-S receives RGB only with repository preprocessing and default inference precision \cite{unidepthv2,unidepthrepo}. Predictions are resized to $480\times640$. Evaluation uses the course crop $[45:471,41:601]$, valid ground truth in $[0.001,10]$ m, and predictions clipped to the same range. We calculate AbsRel, RMSE, and $\delta_1$ per image and average equally across all 654 test images. No test-time scale alignment is applied. The model-predicted intrinsics are recorded for analysis. A separate run with NYU calibration is labeled a diagnostic because it uses camera information unavailable to the RGB-only baseline.
+
+\subsection{Frame-wise and video depth}
+We run Depth Anything V2-S independently on every supplied frame and Video Depth Anything-S in offline mode, using their official implementations and pretrained small checkpoints \cite{depthanythingv22024,videodepthanything2025,depthanythingv2repo,videodepthrepo}. The supplied rollercoaster clip is distributed with the Video Depth Anything repository; the DAVIS benchmark is described in \cite{davis2017}. Both methods process the same 70 frames at a 640-pixel maximum image resolution; relative depth maps are saved before visualization. For each method, one display range is computed from the second and 98th percentiles over the entire clip and then held fixed for every frame. The same turbo palette is used, with near/far direction labeled; colors are not a shared metric scale.
+
+For a numeric temporal diagnostic, RAFT estimates forward and backward flow between adjacent frames. A forward-backward test removes inconsistent correspondences, sky is excluded with the frame-wise prediction mask, and the absolute difference between one depth map and the warped next map is measured as a fraction of that method's clip range. This score is sensitive to flow errors and is not a substitute for depth ground truth.
+
+\subsection{Train-only calibration}
+The principal improvement study compares M0, unchanged UniDepthV2-S, with two single-parameter alternatives. M1 multiplies predicted depth by one global scalar $s$. M2 supplies the same centered pinhole camera to each image, with $f_x=f_y=f$, as the camera input to UniDepthV2. The NYU training split has 795 images; all fits and method selection use this split only. A fixed grid of focal lengths and train predictions provides response tables. We select between M1 and M2 using five-fold cross-validation grouped by scene, then freeze parameters and method rows before a single full test evaluation. The primary test evaluation follows the exact M0 crop, mask, output size, and metric protocol. The saved freeze and test tables support this ordering.
+
+Additional analyses include parameter ablations, bootstrap intervals over paired image differences, scene-type breakdowns, sample-efficiency estimates, and error decomposition relative to per-image oracle scale. Oracle rows are diagnostic only because they use test ground truth. A separate UniDepthV2-L round repeats the procedure independently. Finally, the frozen NYU values are applied without refitting to Middlebury; this probes transfer to another camera rather than constituting a second training set.
+
+\subsection{Point-cloud application}
+For each NYU test image, depth is back-projected with the corresponding camera matrix. The application compares ground-truth depth with NYU calibrated intrinsics, the unchanged model using its own predicted depth and camera, and M2 using the fixed focal length for both inference and back-projection. We report relative 3D error and lateral-width ratios and visualize three rule-selected scenes as bird's-eye clouds and an orbit video. This application exposes the interaction between depth scale and focal length: lateral dimensions depend on both.
+
+\section{Experiments}
+\subsection{Setup}
+Experiments use Middlebury v3 trainingQ (15 pairs), NYU Depth V2 (795 train, 654 test), and the supplied DAVIS rollercoaster clip (70 frames, 960$\times$540 at 24 fps). The README records Windows 11, an RTX 5070 Ti 16 GB, Intel i5-14600KF, Python 3.11, and PyTorch 2.10 with CUDA 12.8. The reported baseline precision is FP16 autocast for UniDepthV2-S, FP32 for frame-wise Depth Anything V2-S, and FP16 autocast for Video Depth Anything-S. Timing values are implementation- and hardware-specific.
+
+\subsection{Stereo and NYU baselines}
+\begin{table}[t]
+\centering
+\caption{Middlebury trainingQ stereo results averaged over 15 scenes. Valid fraction is measured against ground-truth-valid pixels.}
+\label{tab:stereo}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Method & MAE (px)$\downarrow$ & Valid $\uparrow$ & bad-2 $\downarrow$ & AbsRel$\downarrow$\\
+\midrule
+StereoBM & 1.561 & 58.5\% & 10.0\% & 0.0192\\
+StereoSGBM & 1.873 & 75.9\% & 12.2\% & 0.0207\\
+SGBM + LR & \textbf{1.376} & 64.0\% & \textbf{9.2\%} & \textbf{0.0156}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+SGBM with the explicit LR test has the lowest error among its valid predictions but returns fewer pixels than plain SGBM. BM has the lowest MAE among the two non-LR methods while covering substantially fewer pixels. Thus accuracy without coverage would overstate BM's practical advantage. The per-scene visualization shows expected challenges around thin branches, occlusions, and illumination changes (\cref{fig:stereo}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{stereo_overview.png}
+\caption{Representative Middlebury scenes: RGB, ground-truth disparity, BM, SGBM, SGBM with left-right consistency, and SGBM error. Black regions indicate invalid estimates.}
+\label{fig:stereo}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{NYU Depth V2 zero-shot UniDepthV2-S results. All 654 test images are averaged equally under the course protocol.}
+\label{tab:nyu}
+\scriptsize
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+Method & AbsRel$\downarrow$ & RMSE (m)$\downarrow$ & $\delta_1\uparrow$\\
+\midrule
+RGB only, no scale alignment & 0.1145 & 0.399 & 0.892\\
+NYU calibrated $K$ (diagnostic) & 0.0922 & 0.358 & 0.926\\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+The calibrated-camera diagnostic improves all three measures, supporting camera estimation as one contributor to metric error. It is not a fair RGB-only baseline and is not included as the proposed method. Qualitative examples show that predictions recover room layout but can oversmooth object boundaries and disagree with sensor depth around reflective surfaces, transparent objects, and difficult depth discontinuities (\cref{fig:nyu}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{nyu_qualitative.png}
+\caption{NYU test examples: RGB, ground truth, UniDepthV2-S prediction, and AbsRel map. The set includes scenes with different depth ranges and error patterns.}
+\label{fig:nyu}
+\end{figure}
+
+\subsection{Video comparison}
+The frame-wise model runs at 49.9 ms/frame with 415 MiB peak GPU memory, whereas offline Video Depth Anything-S averages 76.8 ms/frame and uses 8,015 MiB. The video model processes overlapping temporal windows, increasing memory use. Across 69 adjacent-frame pairs, mean flow-warped error falls from 0.0470 for frame-wise inference to 0.0378 for the video model, a 19.6\% reduction. The maximum pair error falls from 0.0625 to 0.0455. These are relative-depth diagnostics; flow failure near thin structures remains a source of error.
+
+The fixed-range keyframes show consistent scene structure from both methods, while the x--t slice reveals more frame-to-frame variation in the independent model. A small residual artifact remains: Video Depth Anything's window stitching causes the predicted sky level to drift upward to about 0.4\% of its clip range by the final frame. This is visually subtle but relevant if sky is later masked by thresholding its output (\cref{fig:video}).
+
+\begin{figure*}[t]
+\centering
+\begin{subfigure}[t]{0.48\textwidth}
+  \includegraphics[width=\linewidth]{video_keyframes.png}
+  \caption{Matched keyframes and detail crop.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.48\textwidth}
+  \includegraphics[width=\linewidth]{video_xt_slice.png}
+  \caption{Fixed-row x--t slice over the clip.}
+\end{subfigure}
+\caption{Video depth remains relative. Each model uses its own clip-level normalization, fixed across time, and the same palette. Horizontal streaks in the x--t view indicate temporal variation.}
+\label{fig:video}
+\end{figure*}
+
+\subsection{Calibration results and ablations}
+Scene-grouped five-fold validation gives M0 train out-of-fold AbsRel 0.1179, M1 0.1042 with $s=0.944$, and M2 0.0944 with $f=488.4$ pixels. M2 improves over M1 by 0.0098 AbsRel, larger than the 0.0053 fold-to-fold standard deviation reported for M2. We therefore select M2 for the ViT-S primary experiment before evaluating test.
+
+\begin{table*}[t]
+\centering
+\caption{Frozen ViT-S methods on NYU test. CI is a paired bootstrap 95\% interval for change in AbsRel relative to M0.}
+\label{tab:calib}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Method & AbsRel$\downarrow$ & RMSE$\downarrow$ & $\delta_1\uparrow$ & $\Delta$ AbsRel (95\% CI)\\
+\midrule
+M0 unchanged & 0.1145 & 0.399 & 0.892 & --\\
+M1 depth scale ($s=0.944$) & 0.1015 & 0.394 & 0.898 & $-0.0131$ ($[-.0162,-.0099]$)\\
+M2 fixed focal ($f=488.4$ px) & \textbf{0.0898} & \textbf{0.359} & \textbf{0.932} & $\mathbf{-0.0247}$ ($\mathbf{[-.0284,-.0211]}$)\\
+A1 consensus focal & 0.1112 & 0.383 & 0.901 & $-0.0033$ ($[-.0061,-.0005]$)\\
+A2 focal-conditioned scale & 0.0943 & 0.371 & 0.925 & $-0.0202$ ($[-.0237,-.0167]$)\\
+A3 focal + residual scale & 0.0892 & 0.357 & 0.933 & $-0.0253$ ($[-.0289,-.0217]$)\\
+A4 power law & 0.1006 & 0.391 & 0.900 & $-0.0139$ ($[-.0171,-.0106]$)\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+M2 reduces mean test AbsRel by 21.6\% relative to M0; M1 reduces it by 11.4\%. M2 uses the same RGB images and evaluation pixels but supplies a common camera to the model. The fitted focal is not simply NYU's measured focal length (about 519 px): AbsRel is asymmetric in over- and under-estimation, and the model's predicted depth changes sublinearly with focal. A1's weak gain indicates that assigning the model's median predicted focal to every image is insufficient. A2, which maps predicted focal estimates to per-image output scales without another forward pass, recovers much of M2's gain, while A3 gives only a small numerical improvement over M2 at the cost of another fitted parameter. These ablations are exploratory; M2 remains the preplanned and frozen primary row for ViT-S.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{part3_focal_response.png}
+\caption{Train-only focal response and cross-validation comparisons. The selected fixed focal is learned on training data; test results do not determine the parameter.}
+\label{fig:focal}
+\end{figure}
+
+\subsection{Generalization and failure analysis}
+An independent ViT-L round selects M1 under the same conservative rule: its M2--M1 out-of-fold difference is smaller than fold-to-fold variation. On test, ViT-L M0, M1, and M2 AbsRel are 0.0794, 0.0738, and 0.0695, respectively. Since the selection was frozen as M1, M2's lower test error is reported as a post-hoc observation, not a replacement primary result. The improvement is smaller than for ViT-S, consistent with ViT-L's better initial camera estimate.
+
+Transfer to the 15 Middlebury images is weak. The NYU depth scale changes average AbsRel from 0.238 to 0.218 for ViT-S and from 0.211 to 0.217 for ViT-L; scene-bootstrap intervals include zero for both. Applying NYU's fixed focal in pixels yields 0.222 and 0.241, respectively. The fitted NYU values therefore do not generalize reliably to this different camera and close-range scene distribution. The response slope of predicted depth to focal is more consistent (approximately 0.42--0.45), but the optimal focal ratio changes substantially between datasets.
+
+Failure analysis separates four behaviors. (1) Global scaling can hurt images already near the correct scale (e.g., the living-room test image selected by largest M1 loss). (2) Replacing the camera can break a favorable image-specific depth--intrinsics pairing (the bookstore case with the largest M2 loss). (3) Shape errors and sensor inpainting remain after oracle scale adjustment (a bedroom example). (4) Some images improve substantially but retain large residual error (a doorway/study scene). The selected examples are generated by fixed rules rather than hand-picked attractive outputs (\cref{fig:fail}).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{part3_failure_cases.png}
+\caption{Rule-selected NYU failure cases. Rows illustrate largest M1 loss, largest M2 loss, largest error remaining after oracle scale, and largest M2 gain. Columns compare RGB, ground truth, predictions, and error maps.}
+\label{fig:fail}
+\end{figure*}
+
+\subsection{Application: metric point clouds}
+Across the 654 NYU test images, the unchanged model gives 14.3\% mean relative 3D error. M1 reduces this to 13.1\%, while M2 reduces it to 10.3\%; the diagnostic pairing of M2 depth with calibrated NYU camera reaches 9.1\%. M1 makes median lateral width 0.90 times ground truth, whereas M2 yields 1.04. Among 48 images whose estimated focal is below 400 px, the unchanged cloud has median width 2.30 times ground truth, while M2 reduces it to 1.00. The point-cloud visualization demonstrates why depth metrics alone cannot capture camera-dependent geometric distortion (\cref{fig:cloud}).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.96\textwidth]{part3_app_pointcloud.png}
+\caption{Point-cloud application. Each row shows one input image and bird's-eye reconstructions from ground truth, the unchanged model, and M2 using one shared metric grid. The middle row is a typical wide-angle failure where focal calibration substantially corrects lateral scale.}
+\label{fig:cloud}
+\end{figure*}
+
+\section{Discussion}
+The experiments support three conclusions. First, classical stereo performance should be reported jointly with prediction coverage; a low error on a sparse valid subset is not the same as a complete reconstruction. Second, pretrained metric monocular depth is already useful under a strict no-alignment protocol, but its camera estimate and scene-specific biases leave measurable error. Third, a low-dimensional calibration can improve a fixed camera/model pair, yet the best scalar is partly absorbing model and dataset bias. It should not be interpreted as a physical focal length or transferred to a new sensor without calibration evidence.
+
+The video comparison is necessarily limited to temporal and visual evidence. It has no metric-depth ground truth, only 70 frames, and optical-flow diagnostics are affected by occlusion and thin structures. The NYU experiments are single-dataset indoor evaluations; the Middlebury transfer probe contains only 15 close-range images from 12 scenes, so uncertainty is wide. Finally, the paper reports previously saved project outputs and does not rerun model inference in this environment. The public repository documents download and reproduction commands.
+
+\section{Conclusion}
+We built a protocol-controlled study spanning calibrated stereo, zero-shot monocular metric depth, relative video depth, and train-only camera/depth calibration. SGBM with a left-right check provides the best stereo error among tested methods while retaining 64\% valid coverage. UniDepthV2-S achieves 0.1145 NYU test AbsRel; a fixed focal selected on train reduces this to 0.0898. Video Depth Anything-S has lower flow-warped temporal error than frame-wise inference on the supplied clip, at higher runtime and memory. The point-cloud application shows that jointly handling depth and intrinsics improves geometric consistency, while cross-camera experiments warn that calibration does not transfer reliably.
+
+Future work should evaluate multiple cameras and video sequences with depth ground truth, report scene-clustered uncertainty for transfer, explore camera-conditioned calibration using a small labeled set per device, and improve temporal sky handling and occlusion-aware metrics. A final course submission should also include the generated side-by-side video and point-cloud outputs in the required archive.
+
+\clearpage
+{\small
+\bibliographystyle{ieeenat_fullname}
+\bibliography{main}
+}
+\end{document}
