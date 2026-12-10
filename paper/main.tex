@@ -1,0 +1,583 @@
+% AIAA 3201 Project 3 report (CVPR author kit).
+% Build:   pdflatex main && bibtex main && pdflatex main && pdflatex main     (or: tectonic -X compile main.tex)
+% Figures: fig/*.pdf are drawn by make_figures.py; the line charts are read from ../figures.
+\documentclass[10pt,twocolumn,letterpaper]{article}
+\usepackage[pagenumbers]{cvpr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,fit}
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\graphicspath{{fig/}{../figures/}}
+% let two-column floats share a page with text
+\setcounter{topnumber}{3}
+\setcounter{dbltopnumber}{3}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\dbltopfraction}{0.92}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.06}
+\renewcommand{\floatpagefraction}{0.9}
+\renewcommand{\dblfloatpagefraction}{0.9}
+\definecolor{mone}{HTML}{257DE0}
+\definecolor{mtwo}{HTML}{F47230}
+\newcommand{\dOne}{\ensuremath{\delta_1}}
+\newcommand{\px}{\,px}
+\newcommand{\K}{\ensuremath{\mathbf{K}}}
+\newcommand{\Khat}{\ensuremath{\hat{\mathbf{K}}}}
+\newcommand{\para}[1]{\smallskip\noindent\textbf{#1}}
+
+\def\paperID{*****}
+\def\confName{CVPR}
+\def\confYear{2027}
+
+\title{Monocular Metric Depth and Video Consistency:\\One Calibration Scalar, on the Depth or on the Camera?}
+
+\author{Liu Yixuan \qquad Luo Han\\
+AIAA 3201 Introduction to Computer Vision, Project 3}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Zero-shot metric depth models return metres from a single image, but their absolute scale depends on a camera they have to guess.
+We study this on NYU Depth V2 with UniDepthV2 and ask a narrow question: given one calibration number fitted on training images, should it multiply the depth, or replace the focal length the model estimates?
+We first build the baselines of the course project: block matching and semi-global matching on 15 Middlebury pairs, and frame-wise against video relative depth on a 70-frame clip, where the video model lowers flow-warped temporal error by about 20\%.
+On the 654 NYU test images, a global depth scale lowers AbsRel from 0.1145 to 0.1015.
+Giving every image one fitted focal length lowers it to 0.0898 with the same network input and one forward pass, because it also repairs the images whose field of view the model misjudges.
+All parameters were frozen in a committed file before the test split was scored, once.
+A second round tests what carries over.
+The fitted numbers do not transfer to the Middlebury cameras, and the gains shrink by about 40\% on the larger ViT-L model, but in all four settings the predicted depth follows the supplied focal length with the same exponent, 0.42 to 0.45.
+Code and results: \url{https://github.com/NanFeiDeXuMu/cvProject}
+\end{abstract}
+
+% ------------------------------------------------------------------------------------------------
+\section{Introduction}
+\label{sec:intro}
+
+Depth can be measured or inferred.
+A rectified stereo pair measures it: with focal length $f$ and baseline $B$, a pixel with disparity $d$ lies at depth $Z = fB/d$, and the only hard part is finding $d$.
+A single image carries no such constraint.
+A network has to infer depth from learned cues, and whether its output is in metres depends on what it assumes about the camera.
+Recent foundation models make that assumption explicit: UniDepth~\cite{piccinelli2024unidepth,piccinelli2025unidepthv2} and Depth Pro~\cite{bochkovskii2025depthpro} estimate the camera together with the depth and need no intrinsics at test time.
+
+This report follows the three parts of the course project (\cref{fig:pipeline}).
+Part~1 sets the baselines: classical stereo on Middlebury, and Depth Anything V2~\cite{yang2024depthanythingv2} applied frame by frame to a short clip.
+Part~2 reproduces two recent models: UniDepthV2 for zero-shot metric depth on NYU Depth V2~\cite{silberman2012nyu}, and Video Depth Anything~\cite{chen2025vda} for temporally consistent relative depth.
+Part~3 makes one improvement and measures it under the same protocol.
+
+The improvement starts from a diagnosis.
+From RGB alone, UniDepthV2-S reaches an AbsRel of 0.1145 on NYU; given the calibrated intrinsics it reaches 0.0922.
+A fifth of its error therefore comes from its own camera estimate, which is wrong in two ways: the typical image gets a focal length about 11\% too long, and 7\% of the images get one near a third of the true value.
+The project's direction~B fits one global depth scale on the training images.
+We keep that budget of a single number and ask where it should sit: on the depth (M1), or on the camera, as one focal length given to the model for every image (M2).
+Our findings are:
+\begin{itemize}
+\item \textbf{The camera is the better place.} On the test split M1 lowers AbsRel by 11.4\% and M2 by 21.6\%, at the same cost. M2 repairs the images whose field of view the model misjudges; a constant on the output makes those worse.
+\item \textbf{The best focal length is not the true one:} 488\px{} against the calibrated 519\px. The model's depth follows the focal length it is given only as $f^{0.43}$ and is still slightly too far at the true value.
+\item \textbf{The exponent carries over, the fitted numbers do not.} On Middlebury cameras neither NYU-fitted number helps reliably, and on UniDepthV2-L both gains shrink by about 40\%, yet the exponent stays within 0.42 to 0.45.
+\item \textbf{The protocol is checkable.} The selection rule and the expected outcomes were written before fitting, the parameters were committed before the test split was scored once, and we report the expectations that failed.
+\end{itemize}
+
+% ------------------------------------------------------------------------------------------------
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm, font=\scriptsize, >={Stealth[length=1.5mm,width=1.2mm]},
+  box/.style={draw=black!45, line width=0.4pt, rounded corners=1.5pt, fill=black!4, inner xsep=3pt, inner ysep=2.5pt, align=center, minimum height=6mm},
+  io/.style={box, fill=white},
+  onebox/.style={box, draw=mone, fill=mone!10},
+  twobox/.style={box, draw=mtwo, fill=mtwo!13},
+  lane/.style={anchor=west, align=left, font=\scriptsize\bfseries, text width=1.6cm},
+  arr/.style={->, line width=0.45pt, draw=black!65}]
+% Part 1.1
+\node[lane] at (0, 0) {Part 1.1\\Stereo};
+\node[io]  (s1) at (3.0, 0) {rectified pair\\Middlebury, 15 scenes};
+\node[box] (s2) at (6.7, 0) {StereoBM / StereoSGBM\\optional left--right check};
+\node[box] (s3) at (10.3, 0) {disparity $d$\\invalid if $d \le 0$};
+\node[box] (s4) at (13.3, 0) {$Z = fB / (d + d_{\mathrm{offs}})$};
+\node[io]  (s5) at (16.3, 0) {MAE (px),\\valid share};
+\draw[arr] (s1) -- (s2); \draw[arr] (s2) -- (s3); \draw[arr] (s3) -- (s4); \draw[arr] (s4) -- (s5);
+% Parts 1.2 and 2.2
+\node[lane] at (0, -1.22) {Parts 1.2, 2.2\\Video};
+\node[io]  (v1) at (3.0, -1.22) {70 frames\\DAVIS clip};
+\node[box] (v2) at (7.2, -0.9) {Depth Anything V2-S, frame by frame};
+\node[box] (v3) at (7.2, -1.54) {Video Depth Anything-S, 32-frame windows};
+\node[box] (v4) at (12.0, -1.22) {relative depth, one range\\per method, frozen over the clip};
+\node[io]  (v5) at (15.9, -1.22) {$x$--$t$ slices,\\warp error};
+\draw[arr] (v1.east) -- ++(0.35, 0) |- (v2.west);
+\draw[arr] (v1.east) -- ++(0.35, 0) |- (v3.west);
+\draw[arr] (v2.east) -- ++(0.3, 0) |- (v4.west);
+\draw[arr] (v3.east) -- ++(0.3, 0) |- (v4.west);
+\draw[arr] (v4) -- (v5);
+% Parts 2.1 and 3
+\node[lane] at (0, -3.35) {Parts 2.1, 3\\Metric depth};
+\node[io]  (m1) at (3.0, -3.35) {RGB image\\NYU Depth V2};
+\node[box] (cam) at (6.4, -2.8) {camera head};
+\node[box] (dec) at (10.0, -3.35) {depth decoder,\\conditioned on the camera};
+\node[twobox] (kf) at (6.4, -4.27) {M2: one camera $\mathbf{K}_f$ for every image};
+\node[box] (z)  at (13.0, -3.35) {metric depth $Z$};
+\node[onebox] (sc) at (15.0, -3.35) {M1: $\times\, s$};
+\node[io]  (out) at (16.7, -3.35) {AbsRel};
+\node[draw=black!45, dashed, line width=0.4pt, rounded corners=2pt, fit=(cam)(dec), inner xsep=4pt, inner ysep=4pt] (uni) {};
+\node[anchor=south east, font=\scriptsize\itshape, inner sep=1.5pt] at (uni.north east) {UniDepthV2, weights unchanged};
+\draw[arr] (m1.east) -- ++(0.3, 0) |- (cam.west);
+\draw[arr] (m1.east) -- (dec.west);
+\draw[arr] (cam.east) -| node[pos=0.25, above, inner sep=1.5pt] {$\hat{\mathbf{K}}$ (M0, M1)} (dec.north);
+\draw[arr, draw=mtwo] (kf.east) -| (dec.south);
+\draw[arr] (dec) -- (z); \draw[arr] (z) -- (sc); \draw[arr] (sc) -- (out);
+% protocol
+\node[lane] at (0, -5.25) {Part 3\\Protocol};
+\node[io]  (p1) at (3.4, -5.25) {795 train images:\\fit $s$ and $f$};
+\node[box] (p2) at (7.4, -5.25) {5-fold cross-validation by scene:\\choose M1 or M2 by a fixed rule};
+\node[box] (p3) at (11.7, -5.25) {freeze the parameters,\\commit the file};
+\node[io]  (p4) at (15.5, -5.25) {654 test images:\\scored once};
+\draw[arr] (p1) -- (p2); \draw[arr] (p2) -- (p3); \draw[arr] (p3) -- (p4);
+\end{tikzpicture}
+\caption{The three parts of the project. Stereo measures depth from disparity; the video part compares a frame-wise and a video model on the same frames; the metric part evaluates UniDepthV2 on NYU Depth V2. Part~3 adds one number fitted on the training split, either on the output (M1, blue) or on the camera the depth decoder is conditioned on (M2, orange).}
+\label{fig:pipeline}
+\end{figure*}
+
+% ------------------------------------------------------------------------------------------------
+\section{Related Work}
+\label{sec:related}
+
+\para{Stereo.}
+Block matching compares windows along the epipolar line; semi-global matching~\cite{hirschmuller2008sgm} adds a smoothness term and approximates the resulting 2D energy by aggregating costs along several 1D paths; it remains a common classical baseline on benchmarks such as KITTI~\cite{geiger2012kitti}.
+We use the OpenCV implementations~\cite{bradski2000opencv} on Middlebury 2014~\cite{scharstein2014middlebury}, whose structured-light ground truth is accurate below a pixel.
+
+\para{Relative depth from one image.}
+Eigen~\etal~\cite{eigen2014depth} regressed depth with a multi-scale network and introduced the NYU evaluation crop that the course protocol still uses.
+MiDaS~\cite{ranftl2022midas} trained on mixed datasets with scale- and shift-invariant losses, and DPT~\cite{ranftl2021dpt} replaced the convolutional encoder by a vision transformer.
+Depth Anything~\cite{yang2024depthanything} scaled this up with pseudo-labels on unlabeled images, and Depth Anything V2~\cite{yang2024depthanythingv2} trained the teacher on synthetic data for finer detail.
+Their output is depth up to scale and shift, not metres.
+
+\para{Metric depth.}
+Metres require a camera.
+Metric3D~\cite{yin2023metric3d} maps each image to a canonical camera using known intrinsics.
+UniDepth~\cite{piccinelli2024unidepth} predicts a dense camera representation and conditions the depth on it, so intrinsics become optional; UniDepthV2~\cite{piccinelli2025unidepthv2} simplifies the design and adds an uncertainty output.
+Depth Pro~\cite{bochkovskii2025depthpro} predicts sharp metric depth together with a focal length.
+NYU Depth V2~\cite{silberman2012nyu} is the usual indoor benchmark; TUM RGB-D~\cite{sturm2012tum} adds camera poses for video evaluation.
+
+\para{Video depth.}
+A frame-wise model normalizes every frame on its own, so its output flickers.
+Video Depth Anything~\cite{chen2025vda} adds a temporal head to Depth Anything V2 and processes overlapping windows of frames.
+Optical flow such as RAFT~\cite{teed2020raft} can align consecutive depth maps; we use it only to measure temporal error.
+
+\para{Sensitivity to the camera.}
+Two recent papers study the effect that Part~3 runs into.
+Noor and Arifin~\cite{noor2026zoom} use digital zoom as a probe and report that models which estimate the camera compensate for it only partly.
+FoundationGeo~\cite{liu2026foundationgeo} names the mismatch between the focal lengths seen in training and at test time as a bottleneck for zero-shot metric depth.
+Our study is far smaller and looks at one knob: how the depth of one model responds to the focal length it is given, and whether that response can serve as a one-parameter calibration.
+
+% ------------------------------------------------------------------------------------------------
+\section{Method}
+\label{sec:method}
+
+\subsection{Stereo to metric depth}
+\label{sec:method-stereo}
+For each of the 15 Middlebury training pairs at quarter resolution we run StereoBM (block size 15) and StereoSGBM (block size 5, three-way mode, $P_1 = 8 \cdot 3 \cdot 5^2$, $P_2 = 32 \cdot 3 \cdot 5^2$).
+The disparity range is the scene's \texttt{ndisp} rounded up to a multiple of 16.
+OpenCV returns fixed-point disparities, which we divide by 16.
+A pixel is invalid if $d \le 0$ after that division, the value OpenCV writes for unmatched and speckle-filtered pixels.
+A third variant, SGBM+LR, also drops pixels whose left and right disparities disagree by more than one pixel.
+Depth in metres follows from the calibration file,
+\begin{equation}
+Z = \frac{f \, B}{1000 \, (d + d_{\mathrm{offs}})},
+\label{eq:stereo}
+\end{equation}
+with $f$ in pixels, the baseline $B$ in millimetres and $d_{\mathrm{offs}}$ the difference between the principal points of the two views.
+Errors are computed on pixels with finite, positive ground truth where the prediction is valid.
+
+\subsection{Frame-wise and video relative depth}
+\label{sec:method-video}
+Both models see the same frames of a DAVIS clip~\cite{ponttuset2017davis} that ships with Video Depth Anything, read by its reader at $640 \times 360$ and run at input size 518 (network input $924 \times 518$).
+Depth Anything V2-S processes one frame at a time at its default FP32.
+Video Depth Anything-S runs offline at its default FP16, in 32-frame windows that overlap by 10 frames.
+Both return relative inverse depth.
+Each method gets one display range, the 2nd to 98th percentile of its own predictions over the whole clip, frozen for every frame; a per-frame range would hide exactly the flicker we want to see.
+
+As an optional numeric check we compute RAFT-large flow (torchvision weights) between consecutive frames in both directions, drop pixels that fail a forward-backward test, warp $d_{t+1}$ onto frame $t$ and average $|d_t - \mathrm{warp}(d_{t+1})|$, with each method's depth mapped to $[0, 1]$ by its frozen range.
+Both methods are scored on the same pixels, and sky is excluded.
+
+\subsection{Zero-shot metric depth}
+\label{sec:method-nyu}
+UniDepthV2-S receives RGB only and runs with repository defaults: the image is resized to the model's pixel budget (network input $644 \times 490$), inference uses FP16 autocast, and the model returns metric depth and an intrinsics estimate \Khat.
+We follow the course protocol.
+Predictions are compared at $480 \times 640$ on the crop $[45{:}471, 41{:}601]$ where the ground truth lies in $[0.001, 10]$\,m, after clipping the prediction to that range.
+AbsRel, RMSE and \dOne{} are computed per image and averaged over the 654 test images, with no scale alignment:
+\begin{equation}
+\mathrm{AbsRel} = \frac{1}{|\Omega|} \sum_{p \in \Omega} \frac{|\hat{Z}_p - Z_p|}{Z_p} .
+\label{eq:absrel}
+\end{equation}
+
+\subsection{One calibration scalar}
+\label{sec:method-calib}
+UniDepthV2 computes $\hat{Z} = D(I, \Khat(I))$: its depth decoder $D$ is conditioned on the camera estimated by the camera head, and the model accepts an external camera in place of \Khat.
+This gives two places for one fitted number.
+\begin{itemize}
+\item \textbf{M0}, unchanged: $\hat{Z} = D(I, \Khat(I))$.
+\item \textbf{M1}, global depth scale: $\hat{Z} = s \cdot D(I, \Khat(I))$.
+\item \textbf{M2}, global focal length: $\hat{Z} = D(I, \K_f)$, where $\K_f$ is a pinhole camera with $f_x = f_y = f$ and the principal point at the image centre.
+\end{itemize}
+Both use the same supervision: the depth maps of the 795 training images, and the fact that all images come from one camera.
+NYU's calibration file is never read.
+Each parameter minimizes the mean per-image AbsRel on the training split.
+For $s$ we search 201 scales from 0.60 to 1.60, scaling first and clipping afterwards as at test time.
+For $f$ we run the model on every training image with 12 focal lengths from 360 to 700\px, refine around the minimum, and evaluate the refined value itself, so the fitted $f$ was actually run.
+
+\para{Ablations and diagnostics.}
+A1 gives every image the median of the model's own focal estimates and needs no depth labels.
+A2 keeps the unchanged prediction and predicts a per-image scale from the model's focal estimate, $\log s = a + b \log \hat{f}$.
+A3 fits a focal length and a residual depth scale, and A4 a power law $s Z^{\gamma}$; each has two parameters.
+Two rows are diagnostics, not methods: D1 rescales each image by its own median ratio to the ground truth, and D2 gives the model NYU's calibrated camera.
+
+\para{Selection and freeze.}
+The plan, the selection rule and the expected outcomes were written before any fit.
+The candidates are compared by 5-fold cross-validation on the training split, with folds grouped by scene so that frames of one scene never fall on both sides.
+The primary method is whichever of M1 and M2 has the lower out-of-fold AbsRel, except that M2 must win by more than one fold-to-fold standard deviation; otherwise the simpler M1 is taken.
+All parameters and the list of rows are then written to a file and committed.
+The evaluation script refuses to run on an uncommitted freeze and refuses a second run, so the test split is scored once per model.
+Analyses made after scoring are marked as such and select nothing.
+
+\para{Response exponent.}
+To describe how the model uses the camera we measure $\alpha = \mathrm{d} \log \hat{Z} / \mathrm{d} \log f$, the slope of an image's median predicted depth against the focal length it is given, and report its median over images.
+A model that read depth off the apparent size of objects would have $\alpha = 1$.
+
+\subsection{Application: metric point clouds}
+\label{sec:method-app}
+A pixel $(u, v)$ with depth $\hat{Z}$ is back-projected to $\hat{Z} \, \K^{-1} (u, v, 1)^{\top}$.
+Each method is back-projected with the camera its depth was predicted with: \Khat{} for M0 and M1, $\K_f$ for M2.
+We compare with the cloud from ground-truth depth and NYU's calibrated camera through the mean relative 3D error $\lVert \hat{P} - P \rVert / \lVert P \rVert$ and the ratio of lateral extents (5th to 95th percentile of $X$).
+These scores were defined after scoring and selected nothing.
+
+% ------------------------------------------------------------------------------------------------
+\section{Experiments}
+\label{sec:experiments}
+
+\para{Setup.}
+Everything runs on one workstation (NVIDIA RTX 5070~Ti 16\,GB, Intel i5-14600KF, Windows 11, PyTorch 2.10 with CUDA 12.8).
+The official code of Depth Anything V2~\cite{repo_dav2}, Video Depth Anything~\cite{repo_vda} and UniDepth~\cite{repo_unidepth} is used unmodified, as git submodules, with the released checkpoints.
+Times are means per image or frame including pre- and post-processing, measured with the operating system's power throttling disabled.
+
+\subsection{Classical stereo}
+\label{sec:exp-stereo}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}l@{\hspace{5pt}}cccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{MAE (px) $\downarrow$} & Valid & bad-2.0 & Depth & Time \\
+Method & all & non-occ. & $\uparrow$ & $\downarrow$ & AbsRel $\downarrow$ & (ms) \\
+\midrule
+StereoBM & 1.560 & 1.128 & 58.5\% & 10.0\% & 0.019 & 5.3 \\
+StereoSGBM & 1.873 & 1.389 & 75.9\% & 12.2\% & 0.021 & 13.6 \\
+SGBM + LR check & 1.376 & 1.040 & 64.0\% & 9.2\% & 0.016 & 35.1 \\
+\bottomrule
+\end{tabular}
+\caption{Stereo on the 15 Middlebury training pairs at quarter resolution, mean over scenes. MAE is the mean absolute disparity error on valid predictions, ``valid'' their share of the ground-truth pixels, bad-2.0 the share of errors above 2\px. Time is per pair on the CPU.}
+\label{tab:stereo}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{stereo.pdf}
+\caption{Disparity on two Middlebury scenes (near is warm, black is invalid). StereoBM answers only on textured regions; Jadeplant has thin branches and large occlusions.}
+\label{fig:stereo}
+\end{figure}
+
+\cref{tab:stereo} and \cref{fig:stereo} show the usual trade between accuracy and density.
+StereoBM has the lower error of the two plain matchers, but only because it answers on 58.5\% of the pixels, the well-textured ones.
+StereoSGBM answers on 75.9\% and pays for the harder pixels with a higher error.
+The left--right check removes most of those: it gives the lowest error of the three (1.376\px, 9.2\% bad pixels) at 64.0\% density and almost three times the run time.
+Where stereo matches, its metric depth is accurate to about 2\% (AbsRel 0.016 to 0.021 after \cref{eq:stereo}).
+The hardest scenes are Jadeplant (\cref{fig:stereo}) and PianoL, where the illumination changes between the views.
+
+\subsection{Frame-wise against video depth}
+\label{sec:exp-video}
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & & ms / & Memory & \multicolumn{2}{c}{Warp error $\downarrow$} \\
+Method & Prec. & frame & (MiB) & mean & max \\
+\midrule
+Depth Anything V2-S & FP32 & 49.9 & 415 & 0.047 & 0.063 \\
+Video Depth Anything-S & FP16 & 76.8 & 8015 & 0.038 & 0.046 \\
+\bottomrule
+\end{tabular}
+\caption{The two relative-depth models on the same 70 frames, network input $924 \times 518$, each at its default precision, with peak GPU memory. Warp error is the flow-warped difference between consecutive depth maps as a fraction of each method's clip range, over 69 frame pairs.}
+\label{tab:video}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{video.pdf}
+\caption{Frame 23 of the clip with a zoomed crop (top), and image row $y = 200$ stacked over frames 30 to 69 (bottom). Single frames are almost identical. Over time the frame-wise model shows horizontal streaks on the coaster car, where its depth jumps between frames; the video model is smooth. Relative depth, one color range per method.}
+\label{fig:video}
+\end{figure}
+
+The provided clip has 70 frames, so the ``first 100 frames'' of the task are the whole clip.
+On single frames the two models are hard to tell apart (\cref{fig:video}, top); both resolve the thin beams.
+The difference is temporal.
+Stacking one image row over time shows the frame-wise model's flicker as horizontal streaks, most clearly on the coaster car between frames 45 and 65.
+The flow-warped error agrees: Video Depth Anything is about 20\% lower on average, and its worst frame pair (0.046) is no worse than the frame-wise average (0.047, \cref{tab:video}).
+The cost is memory: the video model holds 32-frame windows and peaks at 8015\,MiB against 415\,MiB.
+
+One artifact remains in the video model.
+It stitches its windows with a scale and shift that is only clipped below zero, so the sky, exactly 0 in the first window (frames 0 to 23), drifts up to 0.4\% of the range by frame 69.
+This is invisible in the colored video, but a sky mask obtained by thresholding the output would silently fail after the first window.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}llcccccll@{}}
+\toprule
+ & & & Train AbsRel & \multicolumn{3}{c}{NYU test, 654 images} & Change in test AbsRel & Images better / \\
+ & Method & Fitted on train & (out of fold) & AbsRel $\downarrow$ & RMSE $\downarrow$ & \dOne{} $\uparrow$ & against M0 (95\% interval) & same / worse \\
+\midrule
+\multicolumn{9}{@{}l}{\emph{UniDepthV2-S}: network input $644 \times 490$, FP16, 19.8 ms per image (21.3 ms with a given camera), 489 MiB peak} \\
+M0 & unchanged, RGB only & -- & 0.1179 & 0.1145 & 0.399 & 0.892 & -- & -- \\
+M1 & global depth scale & $s = 0.944$ & 0.1042 & 0.1015 & 0.394 & 0.898 & $-0.0131$ ($-0.0162$ to $-0.0099$) & 380 / 33 / 241 \\
+\textbf{M2} & \textbf{global focal length (primary)} & $f = 488.4$\px & \textbf{0.0944} & \textbf{0.0898} & \textbf{0.359} & \textbf{0.932} & $-0.0247$ ($-0.0284$ to $-0.0211$) & 426 / 44 / 184 \\
+A1 & consensus focal, no depth labels & $f = 573$\px & 0.1167 & 0.1112 & 0.383 & 0.901 & $-0.0033$ ($-0.0061$ to $-0.0005$) & 219 / 278 / 157 \\
+A2 & scale from the focal estimate & 2 parameters & 0.0987 & 0.0943 & 0.371 & 0.925 & $-0.0202$ ($-0.0237$ to $-0.0167$) & 408 / 44 / 202 \\
+A3 & focal length + residual scale & 2 parameters & 0.0943 & 0.0892 & 0.357 & 0.933 & $-0.0253$ ($-0.0289$ to $-0.0217$) & 436 / 32 / 186 \\
+A4 & power law $s Z^{\gamma}$ & 2 parameters & 0.1039 & 0.1006 & 0.391 & 0.900 & $-0.0139$ ($-0.0171$ to $-0.0106$) & 391 / 28 / 235 \\
+\emph{D2} & \emph{diagnostic: calibrated camera} & -- & 0.0971 & 0.0922 & 0.358 & 0.926 & $-0.0223$ ($-0.0253$ to $-0.0194$) & 438 / 50 / 166 \\
+\emph{D1} & \emph{diagnostic: per-image oracle scale} & -- & 0.0647 & 0.0604 & 0.295 & 0.949 & $-0.0542$ ($-0.0585$ to $-0.0499$) & 526 / 128 / 0 \\
+\midrule
+\multicolumn{9}{@{}l}{\emph{UniDepthV2-L}: network input $644 \times 490$, FP16, 46.7 ms per image (50.1 ms with a given camera), 2650 MiB peak} \\
+M0 & unchanged, RGB only & -- & 0.0838 & 0.0794 & 0.324 & 0.947 & -- & -- \\
+\textbf{M1} & \textbf{global depth scale (primary)} & $s = 0.969$ & \textbf{0.0783} & \textbf{0.0738} & \textbf{0.320} & \textbf{0.954} & $-0.0056$ ($-0.0073$ to $-0.0039$) & 342 / 77 / 235 \\
+M2 & global focal length & $f = 502.3$\px & 0.0744 & 0.0695 & 0.309 & 0.957 & $-0.0099$ ($-0.0118$ to $-0.0080$) & 366 / 82 / 206 \\
+A1 & consensus focal, no depth labels & $f = 541$\px & 0.0814 & 0.0769 & 0.319 & 0.949 & $-0.0025$ ($-0.0034$ to $-0.0016$) & 212 / 326 / 116 \\
+\emph{D2} & \emph{diagnostic: calibrated camera} & -- & 0.0756 & 0.0707 & 0.311 & 0.954 & $-0.0087$ ($-0.0101$ to $-0.0073$) & 345 / 184 / 125 \\
+\emph{D1} & \emph{diagnostic: per-image oracle scale} & -- & 0.0515 & 0.0458 & 0.260 & 0.965 & $-0.0336$ ($-0.0371$ to $-0.0303$) & 472 / 182 / 0 \\
+\bottomrule
+\end{tabular}
+\caption{Calibration results under the course protocol. Bold marks the primary method that the selection rule froze for each model. Every row uses the same images, mask, output size and one forward pass per image; M1, A2 and A4 are arithmetic on the unchanged output. Intervals are bootstrap intervals over images. An image counts as ``same'' if its AbsRel changes by less than 0.005. D1 uses each test image's own ground truth and D2 the calibration file; neither is a method.}
+\label{tab:main}
+\end{table*}
+
+\subsection{Zero-shot metric depth on NYU}
+\label{sec:exp-nyu}
+Unchanged and from RGB alone, UniDepthV2-S reaches AbsRel 0.1145, RMSE 0.399\,m and \dOne{} 0.892 on the 654 test images (row M0 of \cref{tab:main}) at 20.9\,ms per image and 490\,MiB.
+The median image has an AbsRel of 0.101; 71 images above 0.2 raise the mean.
+
+\para{Absolute scale.}
+The per-image median of ground truth over prediction is 0.955 (interquartile range 0.908 to 1.006): predictions are typically 4 to 5\% too far.
+The camera estimate explains much of it.
+The median predicted focal length is 574\px{} against NYU's 518.9\px, and a separate cluster of images gets estimates 60 to 70\% too short and is predicted too near.
+Focal error and scale error correlate at $-0.58$; with the calibrated camera the correlation falls to $-0.05$ and AbsRel to 0.0922.
+
+\para{Boundaries and hard cases.}
+Object boundaries are clean, in the examples we inspected cleaner than the Kinect ground truth, whose edges are ragged from in-painting.
+Errors concentrate where appearance does not reveal the depth: glass doors and mirrors, views through openings, large open rooms such as the bookstore, and dark objects on in-painted ground truth (\cref{fig:failures}).
+
+\subsection{Depth scale against focal length}
+\label{sec:exp-main}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.93\linewidth]{part3_generalization_focal.png}
+\caption{Every image is given the same focal length, a ratio $r$ of the calibrated one. Top: mean AbsRel; the grey line is the unchanged model. Bottom: median predicted over true depth. The left column is the fit of M2 ($r = 0.94$ is 488\px). The other columns belong to the second round (\cref{sec:exp-general}): the slope is the same in all four, the ratio with the lowest error is not. Open markers are ratios added after the first run, because the minimum lay below the planned grid.}
+\label{fig:general}
+\end{figure*}
+
+\cref{tab:main} gives the test results.
+For UniDepthV2-S the rule chose M2: out of fold it led M1 by 0.0098, against a fold-to-fold standard deviation of 0.0053.
+On the test split M1 lowers AbsRel by 11.4\% and M2 by 21.6\%, close to the out-of-fold 11.6\% and 20.0\%.
+M2 is ahead of M1 by 0.0116 (0.0090 to 0.0145, compared after scoring).
+The cost is the same network input, precision and peak memory, and less than 2\,ms more per image.
+
+\para{What the ablations say.}
+One camera for all images is necessary but not sufficient: with the model's own median focal length for everyone (A1), almost nothing is gained.
+A constant on the output cannot do the job either: M1 and the power law A4 both stop at 0.10.
+A2 reads the model's focal estimate to choose a per-image scale and recovers 82\% of M2's gain without running the network again, which locates the gain in the camera estimate.
+A second parameter adds little (A3, 0.0006 better than M2): with any common focal length from 360 to 700\px{} plus one depth scale, training AbsRel stays between 0.094 and 0.100, so the scalar can sit on either side once all images share a camera.
+
+\para{The best focal length is not the true one.}
+The left column of \cref{fig:general} shows why.
+Given the calibrated 519\px{} ($r = 1$), the model still predicts 1.3\% too far; its median depth is unbiased at 503\px.
+AbsRel charges more for an overestimate than for an underestimate of the same ratio, which moves the optimum further down to 488\px{} ($r = 0.94$).
+On the test split the fitted focal length beats the calibrated camera by 0.0024 (0.0012 to 0.0036, compared after scoring).
+The depth follows the given focal length as $f^{0.43}$, so the model treats the camera as one cue among several.
+The fitted value is therefore a calibration of this model on this data and should not be read as the camera's focal length.
+
+\subsection{Who gains and who loses}
+\label{sec:exp-who}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\linewidth]{part3_test_who_benefits.png}
+\caption{Per-image change on the NYU test split against the scale error of the unchanged model (analysis after scoring). (a)~M1 helps images predicted too far and hurts all others, including the 48 whose focal length the model badly underestimates (circles). (b)~M2 repairs those. (c)~Share of the error that a per-image scale could still remove.}
+\label{fig:who}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.88\linewidth]{failure_cases.pdf}
+\caption{Four NYU test images picked by fixed rules: the largest loss under M1 (a) and under M2 (b), the largest error left after an oracle scale (c), and the largest gain under M2 (d). Depth uses one range per row, printed on the ground truth (near is warm). Error maps show per-pixel AbsRel from 0 to 0.3 with the image's mean AbsRel; grey is outside the evaluation mask.}
+\label{fig:failures}
+\end{figure*}
+
+Both corrections hurt images whose scale was already right (\cref{fig:who}).
+Of the 149 test images with a scale ratio within 3\% of one, M1 makes 77\% worse and M2 69\%; their mean AbsRel rises from 0.058 to 0.077 and 0.078.
+M2's lead over M1 comes from the images the model takes for wide-angle shots: 70\% of it comes from the 67 images with a focal estimate below 480\px.
+These are predicted too near.
+M1 pushes them nearer (0.155 to 0.193 for the 48 below 400\px), and M2 repairs them (0.100).
+They are deep, open scenes: on the training split the share of such estimates rises from 1\% when the far depth is under 3\,m to 33\% above 8\,m.
+
+\para{What is left.}
+A per-image oracle scale would remove 0.054 from the unchanged model's AbsRel, 0.041 after M1 and 0.033 after M2.
+M2 closes 46\% of the gap to that oracle and M1 24\%.
+About 0.06 remains that no scale can remove.
+
+\para{How much labelled data.}
+Fitted on 5, 10 and 50 random training images, M2 reaches 0.099, 0.097 and 0.095 on the remaining ones (0.0944 with all 795).
+M1 fitted on a single image is worse on average than no calibration (0.133 against 0.118).
+Leaving one scene type out of the fit, M2 beats the unchanged model on all 10 held-out types and M1 on 9, but the best focal length still differs between types (408 to 518\px), so it also absorbs scene-dependent bias.
+
+\subsection{Failure cases}
+\label{sec:exp-failures}
+
+\cref{fig:failures} shows one case per failure category, each picked by a rule and not by eye.
+\textbf{(a) The scale was already right.} A global factor adds error everywhere (0.066 to 0.119 under M1); M2 leaves this image alone.
+\textbf{(b) Two errors that cancelled.} The model's focal estimate is 229\px, yet its depth is right. Replacing the camera breaks that pair (0.081 to 0.234), and the calibrated camera is worse still (0.266).
+\textbf{(c) Shape error.} The error sits next to in-painted ground truth and no scalar helps (0.381, and still 0.335 with the image's own oracle scale).
+\textbf{(d) Scale far off.} A view through a doorway is predicted about a third too far. It gains most under M2 and remains poor (0.563 to 0.382; 0.235 with its own oracle scale).
+
+\subsection{Does it carry over?}
+\label{sec:exp-general}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}lclcclc@{}}
+\toprule
+ & \multicolumn{3}{c}{UniDepthV2-S} & \multicolumn{3}{c}{UniDepthV2-L} \\
+\cmidrule(lr){2-4} \cmidrule(l){5-7}
+Applied to the 15 Middlebury images & AbsRel & Change (95\% interval) & b / s / w & AbsRel & Change (95\% interval) & b / s / w \\
+\midrule
+Unchanged, RGB only & 0.238 & -- & -- & 0.211 & -- & -- \\
+NYU depth scale ($\times 0.944$, $\times 0.969$) & 0.218 & $-0.020$ ($-0.045$ to $+0.013$) & 8 / 0 / 7 & 0.217 & $+0.005$ ($-0.012$ to $+0.023$) & 4 / 1 / 10 \\
+NYU focal length in pixels (488, 502\px) & 0.222 & $-0.016$ ($-0.055$ to $+0.025$) & 7 / 2 / 6 & 0.241 & $+0.030$ ($-0.012$ to $+0.068$) & 3 / 0 / 12 \\
+NYU focal length as a ratio ($r = 0.941$, 0.968) & 0.290 & $+0.052$ ($-0.059$ to $+0.159$) & 5 / 0 / 10 & 0.214 & $+0.002$ ($-0.083$ to $+0.084$) & 8 / 0 / 7 \\
+\emph{Diagnostic: calibrated camera} & 0.314 & $+0.076$ ($-0.050$ to $+0.190$) & 5 / 0 / 10 & 0.219 & $+0.007$ ($-0.087$ to $+0.091$) & 8 / 0 / 7 \\
+\emph{Diagnostic: per-image oracle scale} & 0.065 & $-0.173$ ($-0.242$ to $-0.113$) & 13 / 2 / 0 & 0.045 & $-0.166$ ($-0.236$ to $-0.101$) & 12 / 2 / 1 \\
+\bottomrule
+\end{tabular}
+\caption{Numbers frozen on NYU applied to another camera. Nothing is fitted on Middlebury. AbsRel is averaged over the 15 images on all pixels with ground truth; intervals are bootstrap intervals over the 12 scenes (three images are a second exposure of a scene). b / s / w counts images that get better, stay the same or get worse.}
+\label{tab:middlebury}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\linewidth]{pointcloud.pdf}
+\caption{Point clouds seen from above on a 1\,m grid (eye-level points only; the triangle is the camera). Left: a typical image. Right: a typical image among those the model takes for wide-angle shots, where the unchanged cloud is 2.25 times too wide. Both scenes were picked by rule, as the medians of their groups.}
+\label{fig:cloud}
+\end{figure*}
+
+The first round left open whether the fitted number belongs to the camera, to the model, or only to this pair, and whether the short optimal focal length is specific to the small model.
+A second round, designed after the first test results and again with expectations written first, adds no second improvement and refits nothing for UniDepthV2-S.
+
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & ViT-S & ViT-L \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{NYU training split (true focal length 519\px)}} \\
+Model's median focal estimate & 573\px & 541\px \\
+Images with an estimate below 400\px & 48 & 0 \\
+Fitted depth scale $s$ & 0.944 & 0.969 \\
+Fitted focal length $f$ & 488\px & 502\px \\
+Focal length with unbiased median depth & 503\px & 510\px \\
+M2's lead over M1, out of fold & 0.0098 & 0.0039 \\
+Fold-to-fold standard deviation & 0.0053 & 0.0062 \\
+Primary method by the rule & M2 & M1 \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Response to the focal length given, $r = f / f_{\mathrm{calibrated}}$}} \\
+Exponent $\alpha$, NYU & 0.43 & 0.45 \\
+Exponent $\alpha$, Middlebury & 0.43 & 0.42 \\
+$r$ with the lowest AbsRel, NYU & 0.94 & 0.97 \\
+$r$ with the lowest AbsRel, Middlebury & 0.58 & 0.76 \\
+\bottomrule
+\end{tabular}
+\caption{What changes with the model size and the camera, and what does not.}
+\label{tab:carry}
+\end{table}
+
+\para{Another model size.}
+We repeated the whole pipeline with UniDepthV2-L and its own freeze (\cref{tab:main}, lower block; \cref{tab:carry}).
+The larger model estimates the camera better, 4\% too long at the median and with no estimate below 400\px, so one scalar has less to repair: M1 lowers test AbsRel by 7.0\% and M2 by 12.5\%, against 11.4\% and 21.6\% for ViT-S.
+The rule picked M1, because M2's out-of-fold lead of 0.0039 was below the fold-to-fold standard deviation of 0.0062.
+On the test split M2 is nevertheless ahead by 0.0043 (0.0034 to 0.0053).
+The rule was cautious here, since the spread of fold means mostly reflects how hard a fold's scenes are, which both methods share; M1 stays the primary row because it was frozen as such.
+The fitted focal length is again below the true one and again slightly better than the calibrated camera (0.0695 against 0.0707).
+
+\para{Another camera.}
+The 15 Middlebury images of Part~1 come with ground-truth disparity and calibration, hence metric depth, and their horizontal fields of view of 17$^{\circ}$ to 61$^{\circ}$ differ from NYU's 63$^{\circ}$.
+We apply each number frozen on NYU without fitting anything (\cref{tab:middlebury}).
+No row is reliably better than the unchanged model: every interval of a non-oracle row includes zero.
+The depth scale even changes sign.
+UniDepthV2-S predicts the median Middlebury image 15\% too far, so a scale below one helps a little; UniDepthV2-L predicts it 12\% too near, so the same kind of scale hurts.
+The true camera does not help either.
+Both models underestimate the focal length on all 15 images (median 68\% and 63\% of the calibrated value), and given the calibrated camera their depth is too far, by 27\% and 5\% at the median.
+
+\cref{fig:general} and \cref{tab:carry} separate what carries over from what does not.
+The ratio with the lowest AbsRel is below one in all four settings, so the direction of the first-round finding holds, but its size moves from 0.94 and 0.97 on NYU to 0.58 and 0.76 on Middlebury.
+The exponent does not move: 0.43 and 0.45 on NYU, 0.43 and 0.42 on Middlebury.
+The practical consequence is that a new camera needs its own labelled images, between 10 and 50 by \cref{sec:exp-who}.
+
+\subsection{Application: metric point clouds}
+\label{sec:exp-app}
+
+A point cloud needs the camera as well as the depth, so it shows what AbsRel cannot (\cref{fig:cloud}).
+Over the 654 test images the mean relative 3D error is 14.3\% for the unchanged model, 13.1\% for M1 and 10.3\% for M2; M2's depth with the calibrated camera, a diagnostic, gives 9.1\%.
+M1 improves depth and makes rooms narrower.
+In the unchanged model a 5\% depth overestimate and an 11\% focal overestimate partly cancel in the lateral direction, since $X = Z u / f$; rescaling the depth removes one error and exposes the other.
+The median width falls from 0.95 to 0.90 of the true one, and the share of images whose width is off by more than 10\% rises from 40\% to 62\%.
+M2 uses one camera for depth and back-projection, and that share falls to 33\%.
+Its remaining lateral error is its focal length: 488\px{} is 6\% short of the true value, so clouds come out 4\% too wide.
+The 48 images taken for wide-angle shots are 2.3 times too wide in the unchanged model (47\% 3D error) and correct under M2 ($\times 1.00$, 11\%).
+Image \#40, the one M2 hurts most by AbsRel (\cref{fig:failures}b), is better in 3D (54\% to 30\%), because the unchanged cloud is 2.5 times too wide.
+
+\para{Expectations against outcomes.}
+We wrote down what we expected before each round and were wrong about half the time.
+In the first round three of eight expectations held: we expected M1 to gain at most 5\% (it gained 11.4\%) and ten labelled images to reach 98\% of the full gain (they reach 90\%).
+In the second round we again underestimated the test gains of the larger model and expected the calibrated camera to help on Middlebury.
+We underestimated what one scalar corrects on the data it was fitted on, and overestimated how far it travels.
+
+% ------------------------------------------------------------------------------------------------
+\section{Conclusion}
+\label{sec:conclusion}
+Classical stereo is accurate to about 2\% where it finds a match and silent on a quarter to two fifths of the pixels; a video model removes about a fifth of the frame-to-frame error of a frame-wise one at about twenty times the memory.
+For zero-shot metric depth on NYU, one number fitted on the training split is worth 11\% of AbsRel on the output and 22\% on the camera.
+
+\para{Limitations.}
+The calibration needs depth labels from the target camera and does not transfer: on Middlebury neither fitted number helps reliably, and that probe has only 15 images.
+It hurts images whose scale was already right, and about 0.06 of AbsRel is shape error that no scalar reaches.
+On the larger model the gains are about 40\% smaller, and the rule, fixed in advance, chose the weaker method.
+The video comparison rests on one clip without ground truth.
+
+\para{Future work.}
+First, the losses fall on images whose own camera estimate was already good; a gate that replaces the camera only when the model's focal estimate is implausible for the device could avoid them.
+Second, since the exponent is stable across cameras and model sizes, a new camera may need fewer labels than a free fit; datasets with several known cameras could test this.
+Third, a fixed camera might remove per-frame camera jitter in video; RGB-D sequences with poses could test this.
+
+{
+    \small
+    \bibliographystyle{ieeenat_fullname}
+    \bibliography{refs}
+}
+
+\end{document}
