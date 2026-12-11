@@ -41,7 +41,7 @@ AIAA 3201 Introduction to Computer Vision, Project 3}
 \begin{abstract}
 Zero-shot metric depth models return metres from a single image, but their absolute scale depends on a camera they have to guess.
 We study this on NYU Depth V2 with UniDepthV2 and ask a narrow question: given one calibration number fitted on training images, should it multiply the depth, or replace the focal length the model estimates?
-We first build the baselines of the course project: block matching and semi-global matching on 15 Middlebury pairs, and frame-wise against video relative depth on a 70-frame clip, where the video model lowers flow-warped temporal error by about 20%.
+We first build the baselines of the course project: block matching and semi-global matching on 15 Middlebury pairs, and frame-wise against video relative depth on a 70-frame clip, where the video model lowers flow-warped temporal error by about 20\%.
 On the 654 NYU test images, a global depth scale lowers AbsRel from 0.1145 to 0.1015.
 Giving every image one fitted focal length lowers it to 0.0898 with the same network input and one forward pass, because it also repairs the images whose field of view the model misjudges.
 All parameters were frozen in a committed file before the test split was scored, once.
@@ -380,7 +380,7 @@ Errors concentrate where appearance does not reveal the depth: glass doors and m
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.93\linewidth]{final/figures/part3_generalization_focal.png}
+\includegraphics[width=0.93\linewidth]{figures/part3_generalization_focal.png}
 \caption{Every image is given the same focal length, a ratio $r$ of the calibrated one. Top: mean AbsRel; the grey line is the unchanged model. Bottom: median predicted over true depth. The left column is the fit of M2 ($r = 0.94$ is 488\px). The other columns belong to the second round (\cref{sec:exp-general}): the slope is the same in all four, the ratio with the lowest error is not. Open markers are ratios added after the first run, because the minimum lay below the planned grid.}
 \label{fig:general}
 \end{figure*}
@@ -410,7 +410,7 @@ The fitted value is therefore a calibration of this model on this data and shoul
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=0.88\linewidth]{final/figures/part3_test_who_benefits.png}
+\includegraphics[width=0.88\linewidth]{figures/part3_test_who_benefits.png}
 \caption{Per-image change on the NYU test split against the scale error of the unchanged model (analysis after scoring). (a)~M1 helps images predicted too far and hurts all others, including the 48 whose focal length the model badly underestimates (circles). (b)~M2 repairs those. (c)~Share of the error that a per-image scale could still remove.}
 \label{fig:who}
 \end{figure*}
